@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
 
-    <title>Spectus · Workflow Runs</title>
+    <title>con/spectus · actions</title>
 
     <link rel="icon" href="./assets/spectus-logo-CEA8yAWG.svg" type="image/svg+xml">
 
@@ -28,16 +28,20 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@300;400;600&display=swap" rel="stylesheet">
 
-  <script type="module" crossorigin src="./assets/index-B48dRD8F.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-B8ECHx3K.css">
+  <script type="module" crossorigin src="./assets/index-GAiFmYEa.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-a8F9qOtZ.css">
 </head>
 <body>
     <header class="site-header">
         <a href="https://github.com/con/spectus" class="site-brand" target="_blank" rel="noopener">
             <img src="data:image/svg+xml,%3csvg%20xmlns='http://www.w3.org/2000/svg'%20viewBox='0%200%2064%2064'%3e%3cpath%20d='M4%2032C11%2019%2021%2012%2032%2012s21%207%2028%2020c-7%2013-17%2020-28%2020S11%2045%204%2032z'%20fill='none'%20stroke='%2353a8b6'%20stroke-width='4'%20stroke-linejoin='round'/%3e%3ccircle%20cx='32'%20cy='32'%20r='11'%20fill='none'%20stroke='%2353a8b6'%20stroke-width='4'/%3e%3cpath%20d='M32%2021a11%2011%200%200%201%2010.4%207.4'%20fill='none'%20stroke='%230ca30c'%20stroke-width='4'%20stroke-linecap='round'/%3e%3cpath%20d='M42.4%2035.6A11%2011%200%200%201%2032%2043'%20fill='none'%20stroke='%23d03b3b'%20stroke-width='4'%20stroke-linecap='round'/%3e%3ccircle%20cx='32'%20cy='32'%20r='4'%20fill='%2353a8b6'/%3e%3c/svg%3e" alt="" class="site-logo">
-            Spectus
+            <span><span class="site-brand-owner">con/</span>spectus</span>
         </a>
-        <span class="site-title">Workflow Runs</span>
+        <!-- A tab is a link here and the element with the same `data-tab` further
+             down; `?tab=` names the one to open, and the first is the default. -->
+        <nav class="site-tabs" aria-label="Tabs">
+            <a href="?tab=actions" class="site-tab" data-tab="actions">actions</a>
+        </nav>
         <div class="site-header-spacer"></div>
         <button id="theme_toggle_btn" class="theme-toggle-btn" aria-label="Switch to light mode" title="Switch to light mode"></button>
         <a id="data_link" href="https://github.com/con/spectus/tree/data" class="site-github-link site-data-link" target="_blank" rel="noopener" aria-label="Source data on GitHub" title="Source data on GitHub">
@@ -55,7 +59,7 @@
             <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
         </a>
     </header>
-    <div class="page-content">
+    <div class="page-content" data-tab="actions">
     <div class="ControllerContainer">
         <div class="SubControllerContainer">
             <label for="repository_selector">Repository:</label>
@@ -182,11 +186,55 @@
         <div id="durations_plot" class="plot"></div>
         <div id="durations_table" class="plot-table" style="display:none;"></div>
     </div>
+
+    <!-- Every run laid over one hour, day, or week, to find better times for
+         scheduled ones; see timing.ts. -->
+    <div class="ControllerContainer PlotViewControls" id="timing">
+        <a href="#timing" class="section-anchor" aria-label="Link to this section">#</a>
+        <div class="SubControllerContainer">
+            <span class="radio-label">View:</span>
+            <div class="radio-toggle">
+                <input type="radio" id="timing_view_plot" name="timing_view" value="plot" checked />
+                <label for="timing_view_plot">Plot</label>
+                <input type="radio" id="timing_view_table" name="timing_view" value="table" />
+                <label for="timing_view_table">Table</label>
+            </div>
+        </div>
+        <div class="SubControllerContainer" id="timing_lanes">
+            <span class="radio-label">Lanes:</span>
+            <div class="radio-toggle">
+                <input type="radio" id="lanes_none" name="lanes" value="none" />
+                <label for="lanes_none">None</label>
+                <input type="radio" id="lanes_organization" name="lanes" value="organization" checked />
+                <label for="lanes_organization">Organizations</label>
+                <input type="radio" id="lanes_repository" name="lanes" value="repository" />
+                <label for="lanes_repository">Repositories</label>
+                <input type="radio" id="lanes_workflow" name="lanes" value="workflow" />
+                <label for="lanes_workflow">Workflows</label>
+            </div>
+        </div>
+        <div class="SubControllerContainer" id="timing_span">
+            <span class="radio-label">Over one:</span>
+            <span class="info-icon info-icon-wide" data-tooltip="Lays every run of the period over one hour, day, or week.
+A bar is the most runs there were at one moment within it,
+averaged over those hours, days, or weeks." tabindex="0" role="img" aria-label="Lays every run of the period over one hour, day, or week.
+A bar is the most runs there were at one moment within it,
+averaged over those hours, days, or weeks.">i</span>
+            <div class="radio-toggle">
+                <input type="radio" id="span_hour" name="span" value="hour" />
+                <label for="span_hour">Hour</label>
+                <input type="radio" id="span_day" name="span" value="day" checked />
+                <label for="span_day">Day</label>
+                <input type="radio" id="span_week" name="span" value="week" />
+                <label for="span_week">Week</label>
+            </div>
+        </div>
     </div>
-    <p class="page-footnote">
-        Each run is counted once, in its latest state; runs still in progress are not shown.<br>
-        Success rate is the share of succeeded runs among those that succeeded or failed.
-    </p>
+    <div class="view-section">
+        <div id="timing_plot" class="plot"></div>
+        <div id="timing_table" class="plot-table" style="display:none;"></div>
+    </div>
+    </div>
     <footer class="site-footer">
         <span class="site-version" id="site_version"></span>
         <a href="https://centerforopenneuroscience.org" class="con-brand" target="_blank" rel="noopener" aria-label="Center for Open Neuroscience">
