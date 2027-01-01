@@ -113,7 +113,9 @@ test.describe("Spectus workflow runs page", () => {
         // Three quarters into the day, when one workflow is due
         await plot.hover({ position: { x: (width * 1085) / 1440, y: 20 } });
         await expect(page.locator("#timing_plot .hoverlayer")).toContainText("18:00–18:10 UTC");
-        await expect(page.locator("#timing_plot .hoverlayer")).toContainText("▼ 18:00 sample-lab/pipeline · Collect");
+        await expect(page.locator("#timing_plot .hoverlayer")).toContainText(
+            /▼ 18:00, \d+×, .+ late: sample-lab\/pipeline · Collect/
+        );
     });
 
     test("settings panel opens and closes", async ({ page }) => {

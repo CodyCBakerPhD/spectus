@@ -26,10 +26,12 @@ Every run of the period is laid over one hour, day, or week (UTC).
 A bar is the most jobs there were at one moment within its slot, averaged over those hours, days, or weeks: of runs in progress on a schedule, in progress otherwise, or still waiting to start.
 Jobs are what GitHub limits the number of.
 A run counts for the most jobs it had in progress at one moment, for as long as it waited and lasted, so the numbers are an upper bound.
-A mark above the bars is when a workflow's `cron` is due, and hovering over a slot names the workflows in it.
+A wait of under a minute is not shown, and a slot whose busiest moments differ in what they consist of is split by how long each lasted.
+A mark above the bars is when a workflow's `cron` is due, and hovering over a slot lists its busiest workflows and the schedules due in it.
 
-In the table, a run is triggered late by the time from when it was due to when GitHub created it, and waits from then until its first job starts.
-"Org jobs alongside" is how many jobs of other runs of the same organization are in progress during one of the workflow's own, on average.
+The table lists each workflow's schedules as of its newest run.
+A run is triggered late by the time from when it was due to when GitHub created it, and waits from then until its first job starts.
+"Org jobs alongside" is how many jobs of other runs of the same organization are in progress during one of the workflow's own, on average, whichever repositories and events are selected.
 
 ## Data
 

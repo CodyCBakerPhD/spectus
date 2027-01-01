@@ -23,10 +23,13 @@ export function open_tab(search: string): string {
         });
         link.href = `?${[...kept, `tab=${encodeURIComponent(names[index])}`].join("&")}`;
     }
+    // Into view, where the tabs do not all fit
+    const open = links[names.indexOf(current)];
+    const row = open.parentElement!;
+    row.scrollLeft = open.offsetLeft - row.offsetLeft - (row.clientWidth - open.offsetWidth) / 2;
     document.querySelectorAll<HTMLElement>("[data-tab]:not(.site-tab)").forEach((panel) => {
         panel.hidden = panel.dataset.tab !== current;
     });
-    const label = links[names.indexOf(current)].textContent!.trim();
-    document.title = `con/spectus · ${label}`;
+    document.title = `con/spectus · ${open.textContent!.trim()}`;
     return current;
 }

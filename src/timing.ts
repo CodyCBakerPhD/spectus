@@ -11,6 +11,8 @@ import { duration_of, median, workflow_key, workflow_labels } from "./stats.js";
 
 const MINUTE_MS = 60000;
 const DAY_MINUTES = 1440;
+/** A wait this long or longer is shown; every run waits for some seconds, which are not what the plot is about. */
+const SHORTEST_WAIT_MS = MINUTE_MS;
 /** A Monday at midnight, from which hours, days, and weeks are all counted. */
 const ORIGIN = Date.parse("1970-01-05T00:00:00Z");
 
@@ -35,21 +37,34 @@ export interface Due {
     median_delay: number;
 }
 
+/** A workflow's runs within a slot. */
+export interface SlotWorkflow {
+    label: string;
+    runs: number;
+    /** How long they usually waited to start, in seconds. */
+    median_wait: number;
+}
+
 export interface TimingSlot {
     /**
      * The jobs of the runs there were at the busiest moment within the slot, averaged over every hour, day, or week
-     * shown: of those in progress on a schedule, those in progress otherwise, and those still waiting to start.
+     * shown: of those in progress on a schedule, those in progress otherwise, and those still waiting to start.  Where
+     * several moments were equally busy, each counts for as long as it lasted.
      */
     scheduled: number;
     other: number;
     waiting: number;
     /** The most jobs there ever were at one moment. */
     most: number;
-    /** The workflows with the most runs within the slot, and how many of their runs that was. */
-    busiest: Array<[label: string, runs: number]>;
+    /** The workflows with the most runs within the slot, the first few of them. */
+    busiest: SlotWorkflow[];
+    /** How many workflows there are within the slot in all. */
+    workflows: number;
     /** The workflows whose schedules fall within the slot. */
     due: Due[];
 }
+
+const WORKFLOWS_LISTED = 5;
 
 export interface TimingLane {
     label: string;
@@ -85,7 +100,8 @@ function intervals_of(runs: WorkflowRun[]): Interval[] {
     });
 }
 
-type State = "scheduled" | "other" | "waiting";
+const STATES = ["scheduled", "other", "waiting"] as const;
+type State = (typeof STATES)[number];
 
 interface Change {
     at: number;
@@ -94,16 +110,18 @@ interface Change {
     to: State | null;
 }
 
-/** The changes of every run's state, in order; where one ends as another begins, the two do not overlap. */
+/**
+ * The changes of every run's state, in order; where one ends as another begins, the two do not overlap.  Only a run
+ * started by its schedule is scheduled: when it is re-run is up to whoever does.
+ */
 function changes_of(intervals: Interval[]): Change[] {
     return intervals
         .flatMap(({ run, jobs, triggered, start, end }): Change[] => {
-            const running = run.event === "schedule" ? "scheduled" : "other";
-            const started: Change = { at: start, jobs, from: triggered < start ? "waiting" : null, to: running };
+            const running = run.event === "schedule" && run.run_attempt === 1 ? "scheduled" : "other";
+            const waited = start - triggered >= SHORTEST_WAIT_MS;
+            const started: Change = { at: start, jobs, from: waited ? "waiting" : null, to: running };
             const ended: Change = { at: end, jobs, from: running, to: null };
-            return triggered < start
-                ? [{ at: triggered, jobs, from: null, to: "waiting" }, started, ended]
-                : [started, ended];
+            return waited ? [{ at: triggered, jobs, from: null, to: "waiting" }, started, ended] : [started, ended];
         })
         .sort((a, b) => a.at - b.at || Number(a.to !== null) - Number(b.to !== null));
 }
@@ -128,43 +146,49 @@ function build_lane(
     const count = occurrences.length;
     const slot_at = (time: number) => Math.floor((time - ORIGIN) / slot_ms);
 
-    // The busiest moment within each slot of the calendar.  Of equally busy ones, the one with the fewest waiting: every
-    // run waits for some seconds, and those are not what the plot is about.
-    const peaks = new Map<number, Record<State, number>>();
+    // The busiest moments within each slot of the calendar: how many jobs there were, and for how long in which state
+    const peaks = new Map<number, { jobs: number; time: number; by_state: Record<State, number> }>();
     const now: Record<State, number> = { scheduled: 0, other: 0, waiting: 0 };
-    const total = (states: Record<State, number>) => states.scheduled + states.other + states.waiting;
     const changes = changes_of(intervals);
     changes.forEach(({ at, jobs, from, to }, index) => {
         if (from) now[from] -= jobs;
         if (to) now[to] += jobs;
+        const total = now.scheduled + now.other + now.waiting;
         const until = changes[index + 1]?.at ?? at;
-        if (total(now) === 0 || until === at) return;
+        if (total === 0 || until === at) return;
         for (let slot = slot_at(at); slot <= slot_at(until - 1); slot++) {
-            const peak = peaks.get(slot);
-            const is_busier =
-                !peak || total(now) > total(peak) || (total(now) === total(peak) && now.waiting < peak.waiting);
-            if (is_busier) peaks.set(slot, { ...now });
+            let peak = peaks.get(slot);
+            if (peak && total < peak.jobs) continue;
+            if (!peak || total > peak.jobs) {
+                peak = { jobs: total, time: 0, by_state: { scheduled: 0, other: 0, waiting: 0 } };
+                peaks.set(slot, peak);
+            }
+            const slot_start = ORIGIN + slot * slot_ms;
+            const time = Math.min(until, slot_start + slot_ms) - Math.max(at, slot_start);
+            peak.time += time;
+            for (const state of STATES) peak.by_state[state] += now[state] * time;
         }
     });
 
     const slots = occurrences.map(() => ({ scheduled: 0, other: 0, waiting: 0, most: 0 }));
     for (const [slot, peak] of peaks) {
         const target = slots[slot % count];
-        for (const state of ["scheduled", "other", "waiting"] as const) {
-            target[state] += peak[state] / occurrences[slot % count];
-        }
-        target.most = Math.max(target.most, total(peak));
+        for (const state of STATES) target[state] += peak.by_state[state] / peak.time / occurrences[slot % count];
+        target.most = Math.max(target.most, peak.jobs);
     }
 
-    const runs_by_workflow = occurrences.map(() => new Map<string, number>());
+    const waits_by_workflow = occurrences.map(() => new Map<string, number[]>());
     const delays = new Map<number, Map<string, number[]>>();
-    for (const { run, triggered, end } of intervals) {
+    for (const { run, triggered, start, end } of intervals) {
         const name = name_of(run);
         // A run longer than the span is there throughout it, and still one run
         const last = Math.min(slot_at(end - 1), slot_at(triggered) + count - 1);
         for (let slot = slot_at(triggered); slot <= last; slot++) {
-            const runs = runs_by_workflow[slot % count];
-            runs.set(name, (runs.get(name) ?? 0) + 1);
+            const waits = waits_by_workflow[slot % count];
+            const wait = (start - triggered) / 1000;
+            const own = waits.get(name);
+            if (own) own.push(wait);
+            else waits.set(name, [wait]);
         }
         if (run.scheduled_for === null) continue;
         const due_at = Date.parse(run.scheduled_for);
@@ -188,9 +212,11 @@ function build_lane(
         runs: intervals.length,
         slots: slots.map((slot, index) => ({
             ...slot,
-            busiest: Array.from(runs_by_workflow[index])
-                .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
-                .slice(0, 3),
+            busiest: Array.from(waits_by_workflow[index])
+                .sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))
+                .slice(0, WORKFLOWS_LISTED)
+                .map(([name, waits]) => ({ label: name, runs: waits.length, median_wait: median(waits)! })),
+            workflows: waits_by_workflow[index].size,
             due: due.filter(({ minute }) => Math.floor(minute / slot_minutes) === index),
         })),
     };
@@ -238,36 +264,18 @@ export function run_timing(runs: WorkflowRun[], start: Date, end: Date, span: Sp
 
 // ── Per workflow ─────────────────────────────────────────────────────────────
 
-const WEEKDAYS = ["Sundays", "Mondays", "Tuesdays", "Wednesdays", "Thursdays", "Fridays", "Saturdays"];
-/** Up to this many times a day are listed one by one. */
-const MOST_TIMES_LISTED = 4;
-
 /** A minute of the day as HH:MM. */
 export function format_minute(minute: number): string {
     return `${String(Math.floor(minute / 60)).padStart(2, "0")}:${String(minute % 60).padStart(2, "0")}`;
-}
-
-/** The times of day some moments fall on, in words: "00:17", "Mondays 09:30", "00:17, 12:17", "24 times a day". */
-export function describe_times(moments: Date[]): string {
-    const minutes = new Set(moments.map((moment) => moment.getUTCHours() * 60 + moment.getUTCMinutes()));
-    if (minutes.size > MOST_TIMES_LISTED) return `${minutes.size} times a day`;
-    const weekdays = new Set(moments.map((moment) => moment.getUTCDay()));
-    const weekday = moments.length > 1 && weekdays.size === 1 ? `${WEEKDAYS[moments[0].getUTCDay()]} ` : "";
-    return (
-        weekday +
-        Array.from(minutes)
-            .sort((a, b) => a - b)
-            .map(format_minute)
-            .join(", ")
-    );
 }
 
 export interface WorkflowTiming {
     repository: string;
     workflow: string;
     runs: number;
-    /** When its schedule is due, in words, and its first time of the day in minutes; null without a schedule. */
-    due: string | null;
+    /** The schedules it has now, as the `cron` of each and its timezone unless that is UTC; null if it has none. */
+    schedules: string[] | null;
+    /** The first time of day (UTC) they are due, in minutes, to sort by. */
     first_due: number | null;
     /** How long after it was due a scheduled run was usually triggered, in seconds. */
     median_delay: number | null;
@@ -311,15 +319,27 @@ function group_by<Item>(items: Item[], key_of: (item: Item) => string): Map<stri
     return groups;
 }
 
-/** When each workflow is due, and how long its runs wait and take, those that usually wait the longest first. */
-export function workflow_timings(runs: WorkflowRun[]): WorkflowTiming[] {
+/**
+ * When each workflow is due, and how long its runs wait and take, those that usually wait the longest first.
+ *
+ * `context` is every run of their organizations in the same period, which the workflows share the time with whether or
+ * not they are among the runs selected.
+ */
+export function workflow_timings(runs: WorkflowRun[], context: WorkflowRun[] = runs): WorkflowTiming[] {
     const labels = workflow_labels(runs);
     const timings: WorkflowTiming[] = [];
-    for (const shared of group_by(intervals_of(runs), ({ run }) => run.repository.split("/")[0]).values()) {
-        const total_at = running_total(shared);
+    const organization_of = ({ run }: Interval) => run.repository.split("/")[0];
+    const contexts = group_by(intervals_of(context), organization_of);
+    for (const [organization, shared] of group_by(intervals_of(runs), organization_of)) {
+        const total_at = running_total(contexts.get(organization)!);
         for (const [key, intervals] of group_by(shared, ({ run }) => workflow_key(run))) {
             const scheduled = intervals.map(({ run }) => run).filter((run) => run.scheduled_for !== null);
             const due = scheduled.map((run) => new Date(run.scheduled_for!));
+            // As they are in the newest run: a schedule that was changed is not due at its old times any more
+            const schedules = scheduled.length
+                ? scheduled.reduce((a, b) => (b.created_at > a.created_at ? b : a)).schedules
+                : null;
+            const current = due.filter((_, index) => String(scheduled[index].schedules) === String(schedules));
             const waits = intervals
                 .filter(({ run }) => run.triggered_at !== null)
                 .map(({ run, triggered, start }) => ({ run, seconds: (start - triggered) / 1000 }));
@@ -333,9 +353,9 @@ export function workflow_timings(runs: WorkflowRun[]): WorkflowTiming[] {
                 repository: intervals[0].run.repository,
                 workflow: labels.get(key)!,
                 runs: intervals.length,
-                due: due.length ? describe_times(due) : null,
-                first_due: due.length
-                    ? Math.min(...due.map((moment) => moment.getUTCHours() * 60 + moment.getUTCMinutes()))
+                schedules,
+                first_due: current.length
+                    ? Math.min(...current.map((moment) => moment.getUTCHours() * 60 + moment.getUTCMinutes()))
                     : null,
                 median_delay: median(
                     scheduled.map((run, index) => (Date.parse(run.created_at) - due[index].getTime()) / 1000)

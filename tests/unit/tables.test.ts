@@ -76,6 +76,18 @@ describe("render_sortable_table", () => {
         expect(document.activeElement).toBe(button());
     });
 
+    it("tells a column of numbers by any row that has one", () => {
+        render_sortable_table(container, "Things", columns, [rows[1], rows[0], rows[2]]);
+        header(1).click();
+        expect(header(1).getAttribute("aria-sort")).toBe("descending");
+    });
+
+    it("can be sorted without rows", () => {
+        render_sortable_table(container, "Things", columns, [], "Nothing here.");
+        expect(() => header(0).click()).not.toThrow();
+        expect(cells(0)).toEqual(["Nothing here."]);
+    });
+
     it("says so when there are no rows", () => {
         render_sortable_table(container, "Things", columns, [], "Nothing here.");
         expect(cells(0)).toEqual(["Nothing here."]);

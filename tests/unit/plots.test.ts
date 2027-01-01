@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
     bar_gap,
     cell_colors,
+    cell_width,
     DARK_THEME,
     durations_figure,
     LIGHT_THEME,
@@ -115,6 +116,18 @@ describe("status_grid_figure", () => {
         expect([box.name, box.hovertemplate]).toEqual([text, `${text}<br>Median 1m<extra></extra>`]);
     });
 
+    it("narrows the gaps between narrow cells, which would otherwise not be drawn", () => {
+        const days = (count: number): StatusGrid => ({
+            ...grid,
+            bins: Array.from({ length: count }, () => "2026-10-12"),
+        });
+        const gap = (count: number, width: number) =>
+            (status_grid_figure(days(count), "daily", DARK_THEME, width).data[0] as any).xgap;
+        expect([gap(30, 1000), gap(90, 560), gap(90, 390), gap(365, 1280)]).toEqual([2, 1, 0, 0]);
+        expect(cell_width(days(365), 390)).toBeLessThan(1);
+        expect(cell_width(days(0), 10)).toBe(0);
+    });
+
     it("says how many rows it left out", () => {
         const title = (status_grid_figure({ ...grid, hidden_rows: 3 }, "daily", LIGHT_THEME, 1000).layout.title as any)
             .text;
@@ -178,7 +191,15 @@ describe("round_up", () => {
 });
 
 describe("timing_figure", () => {
-    const quiet: TimingSlot = { scheduled: 0, other: 0, waiting: 0, most: 0, busiest: [], due: [] };
+    const quiet: TimingSlot = {
+        scheduled: 0,
+        other: 0,
+        waiting: 0,
+        most: 0,
+        busiest: [],
+        workflows: 0,
+        due: [],
+    };
     function timing(span: Span, lanes: Record<string, Record<number, Partial<TimingSlot>>>, hidden_lanes = 0): Timing {
         const count = SPANS[span].minutes / SPANS[span].slot;
         return {
@@ -197,9 +218,10 @@ describe("timing_figure", () => {
         waiting: 0.25,
         most: 4,
         busiest: [
-            ["con/<b>x</b> · Tests", 12],
-            ["con/y · Lint", 1],
+            { label: "con/<b>x</b> · Tests", runs: 12, median_wait: 5 },
+            { label: "con/y · Lint", runs: 1, median_wait: 720 },
         ],
+        workflows: 2,
         due: [{ minute: 15, label: "con/y · Lint", runs: 30, median_delay: 420 }],
     };
 
@@ -228,7 +250,7 @@ describe("timing_figure", () => {
         const data = timing_figure(timing("day", { con: { 1: twice } }), "organization", DARK_THEME, 1000)
             .data as any[];
         expect(data[3].x).toEqual([15]);
-        expect(data[2].hovertext[1]).toContain("▼ 00:15 con/y · Lint, triggered 7m late<br>▼ 00:15 con/z · Nightly");
+        expect(data[2].hovertext[1]).toContain("▼ 00:15, 30×, 7m late: con/y · Lint<br>▼ 00:15, 30×, 7m late: con/z");
     });
 
     it("describes each slot, names drawn as text", () => {
@@ -240,15 +262,40 @@ describe("timing_figure", () => {
             "<b>con</b>",
             "00:10–00:20 UTC",
             "2.8 jobs at once on average, 4 at the busiest",
-            "2 scheduled, 0.5 triggered otherwise, 0.3 waiting to start",
-            "con/&lt;b&gt;x&lt;/b&gt; · Tests: 12 runs",
-            "con/y · Lint: 1 run",
-            "▼ 00:15 con/y · Lint, triggered 7m late",
+            "2 scheduled, 0.5 otherwise, 0.3 waiting",
+            "12 runs, waited 5s: con/&lt;b&gt;x&lt;/b&gt; · Tests",
+            "1 run, waited 12m: con/y · Lint",
+            "▼ 00:15, 30×, 7m late: con/y · Lint",
         ]);
         expect(hover("hour", 7, {})).toEqual(["<b>con</b>", ":07", "No runs"]);
         expect(hover("week", 47, {})[1]).toBe("Tue 23:00–00:00 UTC");
         const many = { ...busy, due: Array.from({ length: 8 }, () => busy.due![0]) };
-        expect(hover("day", 1, many).slice(-2)).toEqual(["▼ 00:15 con/y · Lint, triggered 7m late", "▼ and 3 more"]);
+        expect(hover("day", 1, many).slice(-2)).toEqual(["▼ 00:15, 30×, 7m late: con/y · Lint", "▼ and 3 more"]);
+    });
+
+    it("says how many more workflows there are in a slot than it lists", () => {
+        const entry = { ...busy, workflows: 9, due: [] };
+        const data = timing_figure(timing("day", { con: { 1: entry } }), "none", DARK_THEME, 1000).data as any[];
+        expect(data[2].hovertext[1].split("<br>").pop()).toBe("and 7 more workflows");
+    });
+
+    it("shortens names that would run off a narrow screen, after what matters about them", () => {
+        const label = "organization/a-repository-with-a-long-name · Integration tests";
+        const entry = { ...busy, busiest: [{ label, runs: 3, median_wait: 60 }] };
+        const hover = (width: number) =>
+            (timing_figure(timing("day", { con: { 1: entry } }), "none", DARK_THEME, width).data[2] as any)
+                .hovertext[1];
+        expect(hover(1000)).toContain(`3 runs, waited 1m: ${label}`);
+        expect(hover(390)).toMatch(/3 runs, waited 1m: organization\/a-repository-with-\S*…<br>/);
+    });
+
+    it("has a legend entry for the marks wherever the first of them is", () => {
+        const legend = (lanes: Record<string, Record<number, Partial<TimingSlot>>>) =>
+            (timing_figure(timing("day", lanes), "organization", DARK_THEME, 1000).data as any[])
+                .filter((trace) => trace.name === "Due by cron")
+                .map((trace) => trace.showlegend);
+        expect(legend({ con: {}, dandi: { 1: busy }, other: { 1: busy } })).toEqual([false, true, false]);
+        expect(legend({ con: {} })).toEqual([false]);
     });
 
     it("labels the axis of each span, sparsely on a narrow plot", () => {
@@ -264,6 +311,8 @@ describe("timing_figure", () => {
         const many = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`org-${index}`, {}]));
         const tall = timing_figure(timing("day", many, 3), "organization", LIGHT_THEME, 1000).layout as any;
         expect(tall.title.text).toBe("Jobs at once by time of day (UTC), busiest 12 of 15 organizations");
+        const narrow = timing_figure(timing("day", many, 3), "organization", LIGHT_THEME, 390).layout as any;
+        expect(narrow.title.text).toBe("Jobs at once by time of day (UTC)<br>busiest 12 of 15 organizations");
         const short = timing_figure(timing("day", { con: {} }), "organization", LIGHT_THEME, 1000).layout;
         expect(tall.height).toBeGreaterThan(short.height!);
     });

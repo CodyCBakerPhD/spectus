@@ -112,8 +112,14 @@ describe("RunLoader", () => {
     });
 
     it("reports a manifest that failed to load", async () => {
-        const loader = new RunLoader(async () => new Response("", { status: 500 }));
+        const loader = new RunLoader(async () => new Response("", { status: 500 }), "./data", 6, []);
         await expect(loader.manifest()).rejects.toThrow("(500)");
+    });
+
+    it("tries the manifest again after a server error", async () => {
+        const fetcher = vi.fn(respond).mockImplementationOnce(async () => new Response("", { status: 503 }));
+        expect(await new RunLoader(fetcher, "./data", 6, [0]).manifest()).toEqual(MANIFEST);
+        expect(fetcher).toHaveBeenCalledTimes(2);
     });
 
     it("loads each file once, however often it is asked for", async () => {

@@ -20,6 +20,8 @@ export interface WorkflowRun {
     conclusion: string | null;
     created_at: string;
     updated_at: string;
+    /** Every schedule of a scheduled run's workflow, as its `cron` and, unless that is UTC, its timezone. */
+    schedules: string[] | null;
     /** When a run on a schedule was due, which can be long before it was created. */
     scheduled_for: string | null;
     /** When its latest attempt was triggered. */
@@ -136,9 +138,7 @@ export class RunLoader {
 
     /** The manifest of the bundled data. */
     async manifest(): Promise<Manifest> {
-        const response = await this.fetcher(`${this.base_url}/manifest.json`);
-        if (!response.ok) throw new Error(`Failed to load the data manifest (${response.status})`);
-        return (await response.json()) as Manifest;
+        return JSON.parse(await this.fetch_text("manifest.json")) as Manifest;
     }
 
     /** Whether all of the given data files have already been loaded. */

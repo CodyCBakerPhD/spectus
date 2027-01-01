@@ -91,7 +91,8 @@ export function render_sortable_table<Row>(
             th.addEventListener("click", () => {
                 const column = Number(th.dataset.column);
                 // A first click sorts numbers high to low and text A to Z; another click reverses it
-                const first_ascending = typeof columns[column].sort_value(rows[0]) !== "number";
+                const sample = rows.map(columns[column].sort_value).find((value) => value !== null);
+                const first_ascending = typeof sample !== "number";
                 state = {
                     signature,
                     column,

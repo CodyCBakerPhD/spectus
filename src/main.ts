@@ -15,6 +15,7 @@ import {
     format_timestamp,
 } from "./format.js";
 import {
+    cell_width,
     DARK_THEME,
     durations_figure,
     type Figure,
@@ -61,6 +62,8 @@ const DAY_MS = 86400000;
 const PERIODS = ["7", "30", "90", "365"];
 const AGGREGATIONS: Aggregation[] = ["daily", "weekly", "monthly"];
 const LANES: Lanes[] = ["none", "organization", "repository", "workflow"];
+/** Days narrower than this, in pixels, are drawn over one another, and failures among them lost; weeks are not. */
+const NARROWEST_CELL = 1.5;
 const SPAN_CHOICES: Span[] = ["hour", "day", "week"];
 
 // ── State ────────────────────────────────────────────────────────────────────
@@ -124,6 +127,8 @@ let load_error: string | null = null;
 let missing_data: string | null = null;
 /** The runs of the current selection and period, before the event filter; null until loaded. */
 let selection_runs: WorkflowRun[] | null = null;
+/** Every run in the period of the organizations in the selection, whichever of their repositories are selected. */
+let organization_runs: WorkflowRun[] = [];
 let load_generation = 0;
 /** The open tab; everything here but the header belongs to the one called "actions". */
 let tab = "actions";
@@ -406,7 +411,20 @@ function set_status(text: string) {
 /** Loads the runs of the selected repositories and period, then draws everything; a newer load supersedes it. */
 async function load_and_render(): Promise<void> {
     const generation = ++load_generation;
-    if (!manifest) return render_all();
+    if (!manifest) {
+        load_error = null;
+        render_all();
+        try {
+            manifest = await loader.manifest();
+        } catch (error) {
+            if (generation !== load_generation) return;
+            console.error(error);
+            load_error = "Failed to load the data.";
+            return render_all();
+        }
+        populate_repositories(manifest);
+        if (generation !== load_generation) return;
+    }
     const { start, end } = window_of(manifest);
     const repositories = select_repositories(manifest, state.repository);
     const paths = data_files(manifest, repositories, months_between(start, end));
@@ -427,8 +445,8 @@ async function load_and_render(): Promise<void> {
             : null;
     // A file holds the runs of every repository of its owner
     const selected = new Set(repositories);
-    const selected_runs = latest_records(runs).filter((run) => selected.has(run.repository));
-    selection_runs = nothing_loaded ? null : filter_runs(selected_runs, { start, end, event: "all" });
+    organization_runs = filter_runs(latest_records(runs), { start, end, event: "all" });
+    selection_runs = nothing_loaded ? null : organization_runs.filter((run) => selected.has(run.repository));
     populate_events(selection_runs ?? []);
     render_all();
 }
@@ -494,8 +512,13 @@ function render_plots() {
     const width = (id: string) => document.getElementById(id)?.offsetWidth || 800;
     const series = outcomes_over_time(runs, start, end, state.aggregation);
     draw("over_time_plot", over_time_figure(series, state.aggregation, theme(), width("over_time_plot")), message);
-    const grid = build_status_grid(runs, start, end, state.grid_bin);
-    draw("grid_plot", status_grid_figure(grid, state.grid_bin, theme(), width("grid_plot")), message);
+    let grid_bin = state.grid_bin;
+    let grid = build_status_grid(runs, start, end, grid_bin);
+    if (grid_bin === "daily" && cell_width(grid, width("grid_plot")) < NARROWEST_CELL) {
+        grid_bin = "weekly";
+        grid = build_status_grid(runs, start, end, grid_bin);
+    }
+    draw("grid_plot", status_grid_figure(grid, grid_bin, theme(), width("grid_plot")), message);
     const groups = durations_by_workflow(runs);
     const durations = groups.length
         ? durations_figure(groups, theme(), state.log_scale, width("durations_plot"))
@@ -658,9 +681,9 @@ function render_tables() {
                 align_left: true,
             },
             {
-                label: "Due (UTC)",
+                label: "Cron (UTC)",
                 sort_value: (row) => row.first_due,
-                render: (row) => escape_html(row.due ?? "—"),
+                render: (row) => row.schedules?.map((cron) => `<code>${escape_html(cron)}</code>`).join("<br>") ?? "—",
             },
             {
                 label: "Triggered late by",
@@ -709,7 +732,7 @@ function render_tables() {
             timing_table,
             "Run timing per workflow (medians)",
             columns,
-            workflow_timings(runs),
+            workflow_timings(runs, organization_runs),
             runs.length === 0 ? empty_message() : "No timed runs in this period."
         );
     }
@@ -768,6 +791,9 @@ document.addEventListener("DOMContentLoaded", () => {
     if (version) version.textContent = `v${__APP_VERSION__}+${__GIT_HASH__}`;
     tab = open_tab(window.location.search);
     sync_from_url();
+    // At once, rather than when the last image and font have loaded, since the page can be used before that
+    document.getElementById("theme_toggle_btn")?.addEventListener("click", toggle_theme);
+    if (tab === "actions") bind_controls();
     window.requestAnimationFrame(() => document.documentElement.classList.remove("preload"));
 
     document.querySelectorAll<HTMLAnchorElement>(".section-anchor").forEach((anchor) => {
@@ -781,21 +807,5 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 window.addEventListener("load", () => {
-    document.getElementById("theme_toggle_btn")?.addEventListener("click", toggle_theme);
-    if (tab !== "actions") return;
-    bind_controls();
-    render_all();
-    const loaded = loader
-        .manifest()
-        .then((loaded) => {
-            manifest = loaded;
-            populate_repositories(loaded);
-            return load_and_render();
-        })
-        .catch((error: unknown) => {
-            console.error(error);
-            load_error = "Failed to load the data.";
-            render_all();
-        });
-    follow_hash_when_loaded(loaded);
+    if (tab === "actions") follow_hash_when_loaded(load_and_render());
 });

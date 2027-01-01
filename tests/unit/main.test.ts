@@ -28,7 +28,7 @@ import {
 import { latest_records, parse_jsonl } from "../../src/data.js";
 import { format_count, format_percent } from "../../src/format.js";
 import { filter_runs, totals as compute_totals } from "../../src/stats.js";
-import { DATA_FILES, GENERATED_AT } from "../../src/sample-data.js";
+import { DATA_FILES, GENERATED_AT, MANIFEST } from "../../src/sample-data.js";
 
 // The stub is taken from the global the harness keeps it in (see PLOTLY_STUB_GLOBAL)
 vi.mock("plotly.js-dist-min", () => ({ default: (globalThis as any).__page_harness_plotly__ }));
@@ -292,6 +292,31 @@ describe("controls", () => {
         expect(table_rows("status_table")).toEqual([["No workflow's latest run failed."]]);
     });
 
+    it("minds a control used before everything has loaded", async () => {
+        await load_page({ before_load: () => choose("period", "7") });
+        expect(window.location.search).toBe("?period=7");
+        expect(totals()[0]).toEqual(["Runs", format_count(expected_totals(7).runs)]);
+    });
+
+    it("counts the whole organization alongside a repository's runs", async () => {
+        const alongside = () =>
+            Object.fromEntries(table_rows("timing_table").map((row) => [`${row[0]} ${row[1]}`, row[8]]));
+        await load_page({ url: "/?timing=table" });
+        const all = alongside();
+        change("repository_selector", "sample-org/api-server");
+        await settle();
+        expect(alongside()).toEqual({
+            "sample-org/api-server CI": all["sample-org/api-server CI"],
+            "sample-org/api-server Nightly": all["sample-org/api-server Nightly"],
+        });
+    });
+
+    it("draws weeks in the status grid where days would be too narrow to see", async () => {
+        await load_page({ url: "/?period=365", before_load: () => (by_id("grid_plot").dataset.mockWidth = "390") });
+        expect(last_plot("grid_plot").layout.title.text).toBe("Status per week");
+        expect(query<HTMLInputElement>('input[name="grid_bin"]:checked').value).toBe("daily");
+    });
+
     it("bins the status grid by week", async () => {
         await load_page();
         choose("grid_bin", "weekly");
@@ -336,7 +361,7 @@ describe("controls", () => {
         expect(table_headers("timing_table")).toEqual([
             "Repository",
             "Workflow",
-            "Due (UTC)",
+            "Cron (UTC)",
             "Triggered late by",
             "Waited to start",
             "Longest wait",
@@ -347,7 +372,7 @@ describe("controls", () => {
         ]);
         const rows = table_rows("timing_table");
         expect(rows).toHaveLength(9);
-        expect(rows.find((row) => row[1] === "Collect")![2]).toBe("00:00, 18:00");
+        expect(rows.find((row) => row[1] === "Collect")![2]).toBe("0 0 * * *0 18 * * *");
         expect(rows.find((row) => row[1] === "CI")!.slice(2, 4)).toEqual(["—", "—"]);
         expect(rows.find((row) => row[1] === "CI")![7]).toBe("4 (2)");
         // The lanes and the span are the plot's
@@ -573,6 +598,17 @@ describe("failures", () => {
         choose("period", "7");
         await settle();
         expect(plotly.purge.mock.calls.length).toBe(purged);
+    });
+
+    it("loads the manifest again on the next change of what to show", async () => {
+        serve("manifest.json", not_found);
+        await load_page();
+        serve("manifest.json", JSON.stringify(MANIFEST));
+        choose("period", "7");
+        await settle();
+        expect(by_id("data_status").textContent).toMatch(/^Runs recorded up to/);
+        expect(selector_options()).toHaveLength(8);
+        expect(totals()[0]).toEqual(["Runs", format_count(expected_totals(7).runs)]);
     });
 
     it("says so when the runs fail to load, and loads them again on the next change", async () => {

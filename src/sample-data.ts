@@ -200,6 +200,10 @@ function generate_runs(): WorkflowRun[] {
                     conclusion,
                     created_at: iso(created),
                     updated_at: iso(completed + 2000),
+                    schedules:
+                        cron === undefined
+                            ? null
+                            : workflow.cron!.map((minute) => `${minute % 60} ${Math.floor(minute / 60)} * * *`),
                     scheduled_for: cron === undefined ? null : iso(end - day * DAY_MS + scheduled_offset(end, cron)),
                     triggered_at: iso(created),
                     started_at: timed ? iso(started) : null,

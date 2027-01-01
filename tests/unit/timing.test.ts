@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { WorkflowRun } from "../../src/data.js";
-import { describe_times, format_minute, run_timing, workflow_timings } from "../../src/timing.js";
+import { format_minute, run_timing, workflow_timings } from "../../src/timing.js";
 
 let next_id = 1;
 
@@ -19,6 +19,7 @@ function run(triggered: string, started: string, completed: string, fields: Part
         conclusion: "success",
         created_at: triggered,
         updated_at: completed,
+        schedules: fields.scheduled_for ? ["0 0 * * *"] : null,
         scheduled_for: null,
         triggered_at: triggered,
         started_at: started,
@@ -50,8 +51,11 @@ describe("run_timing", () => {
         expect(lanes.map((lane) => [lane.label, lane.runs, lane.slots.length])).toEqual([["con", 4, 144]]);
         expect(lanes[0].slots[18]).toMatchObject({ scheduled: 0, other: 1.5, waiting: 0, most: 2 });
         expect(lanes[0].slots[19]).toMatchObject({ other: 0.5, most: 1 });
-        expect(lanes[0].slots[20]).toMatchObject({ other: 0, most: 0, busiest: [] });
-        expect(lanes[0].slots[18].busiest).toEqual([["con/spectus · Tests", 4]]);
+        expect(lanes[0].slots[20]).toMatchObject({ other: 0, most: 0, busiest: [], workflows: 0 });
+        expect(lanes[0].slots[18]).toMatchObject({
+            busiest: [{ label: "con/spectus · Tests", runs: 4, median_wait: 0 }],
+            workflows: 1,
+        });
     });
 
     it("tells runs in progress on a schedule, in progress otherwise, and waiting apart", () => {
@@ -64,10 +68,46 @@ describe("run_timing", () => {
         ];
         const [lane] = run_timing(runs, START, new Date("2026-10-13T00:00:00Z"), "day", "none").lanes;
         expect(lane.label).toBe("All runs");
-        // All three were waiting for a minute at first, which is no busier than when two had started
+        // The third is triggered once the other two have started, and is there until they end
         expect(lane.slots[0]).toMatchObject({ scheduled: 1, other: 1, waiting: 1, most: 3 });
         expect(lane.slots[1]).toMatchObject({ scheduled: 0, other: 0, waiting: 1, most: 1 });
-        expect(lane.slots[2]).toMatchObject({ other: 1, waiting: 0 });
+        // Waiting for five minutes, then in progress for one
+        expect(lane.slots[2].waiting).toBeCloseTo(5 / 6);
+        expect(lane.slots[2].other).toBeCloseTo(1 / 6);
+    });
+
+    it("shows a wait for as much of the busiest time as it took, and none of under a minute", () => {
+        const end = new Date("2026-10-13T00:00:00Z");
+        const state = (wait_seconds: number) => {
+            const start = new Date(START.getTime() + wait_seconds * 1000).toISOString();
+            const only = run(START.toISOString(), start, "2026-10-12T00:10:00Z");
+            return run_timing([only], START, end, "day", "none").lanes[0].slots[0];
+        };
+        expect(state(450)).toMatchObject({ waiting: 0.75, other: 0.25, most: 1 });
+        expect(state(59)).toMatchObject({ waiting: 0, other: 1, most: 1 });
+        // Short as it is, a wait across two slots would be all there is in the first of them
+        const late = run("2026-10-12T00:09:50Z", "2026-10-12T00:10:10Z", "2026-10-12T00:12:00Z");
+        expect(run_timing([late], START, end, "day", "none").lanes[0].slots[0].waiting).toBe(0);
+    });
+
+    it("does not call a run that was re-run by hand scheduled", () => {
+        const rerun = run("2026-10-12T09:00:00Z", "2026-10-12T09:00:00Z", "2026-10-12T09:05:00Z", {
+            run_attempt: 2,
+            created_at: "2026-10-12T00:02:00Z",
+            scheduled_for: "2026-10-12T00:00:00Z",
+        });
+        const { slots } = run_timing([rerun], START, new Date("2026-10-13T00:00:00Z"), "day", "none").lanes[0];
+        expect(slots[54]).toMatchObject({ scheduled: 0, other: 1 });
+        // Its schedule was due all the same, and its first attempt triggered two minutes later
+        expect(slots[0].due).toEqual([{ minute: 0, label: "con/spectus · Tests", runs: 1, median_delay: 120 }]);
+    });
+
+    it("lists the busiest workflows of a slot, and counts the rest", () => {
+        const runs = Array.from({ length: 7 }, (_, index) =>
+            run("2026-10-12T00:00:00Z", "2026-10-12T00:00:00Z", "2026-10-12T00:05:00Z", { repository: `con/${index}` })
+        );
+        const [slot] = run_timing(runs, START, END, "day", "none").lanes[0].slots;
+        expect([slot.busiest.length, slot.workflows]).toEqual([5, 7]);
     });
 
     it("counts a run for the most jobs it had at once, and for one if that is not known", () => {
@@ -120,7 +160,7 @@ describe("run_timing", () => {
         const [lane] = run_timing(long, START, new Date("2026-10-12T03:00:00Z"), "hour", "none").lanes;
         expect(lane.slots[0].other).toBeCloseTo(1);
         expect(lane.slots[45].other).toBeCloseTo(2 / 3);
-        expect(lane.slots[0].busiest).toEqual([["con/spectus · Tests", 1]]);
+        expect(lane.slots[0].busiest).toEqual([{ label: "con/spectus · Tests", runs: 1, median_wait: 0 }]);
     });
 
     it("lanes by organization, repository, or workflow, keeping the busiest and listing them by name", () => {
@@ -158,22 +198,7 @@ describe("run_timing", () => {
     });
 });
 
-describe("describe_times", () => {
-    const describe_all = (...moments: string[]) => describe_times(moments.map((moment) => new Date(moment)));
-
-    it("lists a few times a day, and counts many", () => {
-        expect(describe_all("2026-10-12T12:17:00Z", "2026-10-13T00:17:00Z", "2026-10-13T12:17:00Z")).toBe(
-            "00:17, 12:17"
-        );
-        const hourly = Array.from({ length: 48 }, (_, hour) => new Date(Date.UTC(2026, 9, 12, hour, 23)));
-        expect(describe_times(hourly)).toBe("24 times a day");
-    });
-
-    it("names the weekday of a weekly schedule, once there is more than one run to tell by", () => {
-        expect(describe_all("2026-10-05T09:30:00Z", "2026-10-12T09:30:00Z")).toBe("Mondays 09:30");
-        expect(describe_all("2026-10-12T09:30:00Z")).toBe("09:30");
-    });
-
+describe("format_minute", () => {
     it("writes minutes of the day as times", () => {
         expect([0, 65, 1439].map(format_minute)).toEqual(["00:00", "01:05", "23:59"]);
     });
@@ -198,7 +223,7 @@ describe("workflow_timings", () => {
             repository: "con/spectus",
             workflow: "Nightly",
             runs: 2,
-            due: "00:00",
+            schedules: ["0 0 * * *"],
             first_due: 0,
             median_delay: 600,
             median_wait: 330,
@@ -208,12 +233,31 @@ describe("workflow_timings", () => {
         expect(first.longest_waiting!.id).toBe(runs[1].id);
         expect(second).toMatchObject({
             workflow: "Tests",
-            due: null,
+            schedules: null,
             first_due: null,
             median_delay: null,
             median_wait: 5,
             median_duration: 60,
         });
+    });
+
+    it("goes by the schedules of the newest run, once they were changed", () => {
+        const nightly = (day: string, hour: string) =>
+            run(`${day}T${hour}:05:00Z`, `${day}T${hour}:05:10Z`, `${day}T${hour}:10:00Z`, {
+                schedules: [`0 ${Number(hour)} * * *`],
+                scheduled_for: `${day}T${hour}:00:00Z`,
+            });
+        const runs = [nightly("2026-10-10", "00"), nightly("2026-10-13", "03"), nightly("2026-10-11", "00")];
+        expect(workflow_timings(runs)[0]).toMatchObject({ schedules: ["0 3 * * *"], first_due: 180, runs: 3 });
+    });
+
+    it("counts runs of the organization that are not among those selected", () => {
+        const times = ["2026-10-12T00:00:00Z", "2026-10-12T00:00:00Z", "2026-10-12T00:05:00Z"] as const;
+        const selected = run(...times, { repository: "con/a" });
+        const context = [selected, run(...times, { repository: "con/b" }), run(...times, { repository: "dandi/c" })];
+        expect(workflow_timings([selected])[0].alongside).toBe(0);
+        const timings = workflow_timings([selected], context);
+        expect(timings.map((row) => [row.repository, row.alongside])).toEqual([["con/a", 1]]);
     });
 
     it("waits from when a run was re-run, or not at all if that is not known", () => {

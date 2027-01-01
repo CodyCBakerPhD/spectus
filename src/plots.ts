@@ -200,6 +200,22 @@ function cell_hover(row: string, bin: string, cell: StatusGrid["cells"][number][
     );
 }
 
+/** How wide a character of a row label is at most, on average, and how much else there is beside the cells, in pixels. */
+const LABEL_CHARACTER_WIDTH = 6.5;
+const GRID_MARGIN = 40;
+
+/** How wide the cells of a status grid come out, in pixels, as far as that can be told before it is drawn. */
+export function cell_width(grid: StatusGrid, plot_width: number): number {
+    const labels = Math.max(0, ...grid.rows.map((row) => row.length)) * LABEL_CHARACTER_WIDTH;
+    return Math.max(0, plot_width - labels - GRID_MARGIN) / Math.max(grid.bins.length, 1);
+}
+
+/** The gap between cells that leaves something of them: Plotly draws nothing of a cell no wider than its gap. */
+function cell_gap(width: number): number {
+    if (width >= 8) return 2;
+    return width >= 4 ? 1 : 0;
+}
+
 /** Whether each row passed or failed in each bin, as a grid of status-colored cells. */
 export function status_grid_figure(
     grid: StatusGrid,
@@ -225,7 +241,7 @@ export function status_grid_figure(
             zmax: steps - 0.5,
             colorscale,
             showscale: false,
-            xgap: 2,
+            xgap: cell_gap(cell_width(grid, plot_width)),
             ygap: 2,
             text: grid.cells.map((row, row_index) =>
                 row.map((cell, column) => cell_hover(labels[row_index], grid.bins[column], cell, aggregation))
@@ -321,29 +337,41 @@ function moment_name(span: Span, minute: number): string {
     return day + format_minute(minute % 1440);
 }
 
-function slot_hover(lane: TimingLane, index: number, span: Span): string {
+/** A name as it is drawn in a hover label, which is not wrapped and would run off a narrow screen. */
+function hover_name(name: string, narrow: boolean): string {
+    const longest = narrow ? 34 : 90;
+    return escape_plot_text(name.length > longest ? `${name.slice(0, longest - 1)}…` : name);
+}
+
+function slot_hover(lane: TimingLane, index: number, span: Span, narrow: boolean): string {
     const slot = lane.slots[index];
     const start = index * SPANS[span].slot;
     const until = span === "hour" ? "" : `–${format_minute((start + SPANS[span].slot) % 1440)} UTC`;
-    const lines = [`<b>${escape_plot_text(lane.label)}</b>`, `${moment_name(span, start)}${until}`];
+    const lines = [`<b>${hover_name(lane.label, narrow)}</b>`, `${moment_name(span, start)}${until}`];
     if (slot.most === 0) lines.push("No runs");
     else {
         const average = slot.scheduled + slot.other + slot.waiting;
         lines.push(
             `${format_average(average)} jobs at once on average, ${format_count(slot.most)} at the busiest`,
-            `${format_average(slot.scheduled)} scheduled, ${format_average(slot.other)} triggered otherwise, ` +
-                `${format_average(slot.waiting)} waiting to start`,
+            `${format_average(slot.scheduled)} scheduled, ${format_average(slot.other)} otherwise, ` +
+                `${format_average(slot.waiting)} waiting`,
+            // What matters comes before the name, which may be long
             ...slot.busiest.map(
-                ([label, runs]) => `${escape_plot_text(label)}: ${format_count(runs)} run${runs === 1 ? "" : "s"}`
+                ({ label, runs, median_wait }) =>
+                    `${format_count(runs)} run${runs === 1 ? "" : "s"}, waited ${format_duration(median_wait)}: ` +
+                    hover_name(label, narrow)
             )
         );
+        if (slot.workflows > slot.busiest.length) {
+            lines.push(`and ${format_count(slot.workflows - slot.busiest.length)} more workflows`);
+        }
     }
     const listed = slot.due.slice(0, 5);
     lines.push(
         ...listed.map(
             (due) =>
-                `▼ ${moment_name(span, due.minute)} ${escape_plot_text(due.label)}, ` +
-                `triggered ${format_duration(due.median_delay)} late`
+                `▼ ${moment_name(span, due.minute)}, ${format_count(due.runs)}×, ` +
+                `${format_duration(due.median_delay)} late: ${hover_name(due.label, narrow)}`
         )
     );
     if (slot.due.length > listed.length) lines.push(`▼ and ${slot.due.length - listed.length} more`);
@@ -383,6 +411,8 @@ export function timing_figure(timing: Timing, lanes: Lanes, theme: Theme, plot_w
         { name: "Waiting to start", color: theme.waiting, value: (entry: TimingSlot) => entry.waiting },
     ];
 
+    // A lane without marks has no legend entry for them
+    const first_marked = timing.lanes.findIndex((row_lane) => row_lane.slots.some((entry) => entry.due.length > 0));
     const data = timing.lanes.flatMap((row_lane, row) => {
         const shared = { yaxis: row === 0 ? "y" : `y${row + 1}`, showlegend: row === 0 };
         const bars = series.map(({ name, color, value }, index) => ({
@@ -398,13 +428,16 @@ export function timing_figure(timing: Timing, lanes: Lanes, theme: Theme, plot_w
             ...(index < series.length - 1
                 ? { hoverinfo: "skip" }
                 : {
-                      hovertext: row_lane.slots.map((_, position) => slot_hover(row_lane, position, timing.span)),
+                      hovertext: row_lane.slots.map((_, position) =>
+                          slot_hover(row_lane, position, timing.span, narrow)
+                      ),
                       hoverinfo: "text",
                   }),
         }));
         const due = Array.from(new Set(row_lane.slots.flatMap((entry) => entry.due.map(({ minute }) => minute))));
         const marks = {
             ...shared,
+            showlegend: row === first_marked,
             type: "scatter",
             mode: "markers",
             name: "Due by cron",
@@ -433,7 +466,7 @@ export function timing_figure(timing: Timing, lanes: Lanes, theme: Theme, plot_w
         ])
     );
     const shown = timing.hidden_lanes
-        ? `, busiest ${count} of ${format_count(count + timing.hidden_lanes)} ${LANE_NAMES[lanes]}`
+        ? `${narrow ? "<br>" : ", "}busiest ${count} of ${format_count(count + timing.hidden_lanes)} ${LANE_NAMES[lanes]}`
         : "";
     const layout: Partial<Layout> = {
         ...base_layout(theme, `Jobs at once ${SPAN_TITLES[timing.span]}${shown}`, plot_width),

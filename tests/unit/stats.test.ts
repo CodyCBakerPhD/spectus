@@ -34,6 +34,7 @@ function run(fields: Partial<WorkflowRun> = {}): WorkflowRun {
         conclusion: "success",
         created_at: "2026-10-15T10:00:00Z",
         updated_at: "2026-10-15T10:05:00Z",
+        schedules: null,
         scheduled_for: null,
         triggered_at: "2026-10-15T10:00:00Z",
         started_at: "2026-10-15T10:00:10Z",

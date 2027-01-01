@@ -30,6 +30,20 @@ describe("open_tab", () => {
         expect(current.map((link) => link.dataset.tab)).toEqual([expected]);
     });
 
+    it("brings the open tab into view where they do not all fit", () => {
+        const [nav] = document.getElementsByTagName("nav");
+        const lay_out = (element: HTMLElement, left: number, width: number) => {
+            Object.defineProperty(element, "offsetLeft", { value: left });
+            Object.defineProperty(element, "offsetWidth", { value: width });
+            Object.defineProperty(element, "clientWidth", { value: width });
+        };
+        lay_out(nav, 10, 100);
+        lay_out(links()[0], 10, 80);
+        lay_out(links()[1], 90, 80);
+        open_tab("?tab=figure");
+        expect(nav.scrollLeft).toBe(70);
+    });
+
     it("titles the page after the tab", () => {
         open_tab("?tab=figure");
         expect(document.title).toBe("con/spectus · con/figure");
