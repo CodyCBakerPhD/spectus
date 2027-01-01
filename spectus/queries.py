@@ -107,3 +107,27 @@ def workflow_runs_query(pages: list[tuple[str, str | None]], /) -> tuple[str, di
         variables[f"id{index}"] = workflow_id
         variables[f"after{index}"] = after
     return f"query ({arguments}) {{\n  {_RATE_LIMIT}\n{fields}\n}}\n", variables
+
+
+def files_query(files: list[tuple[str, str]], /) -> tuple[str, dict[str, str]]:
+    """
+    Build a query for the text of files, each under the alias `f{index}`.
+
+    Parameters
+    ----------
+    files : list of (str, str)
+        The `owner/name` of each file's repository, and the file as `{commit}:{path}`.
+
+    """
+    indices = range(len(files))
+    arguments = ", ".join(f"$owner{index}: String!, $name{index}: String!, $file{index}: String!" for index in indices)
+    fields = "\n".join(
+        f"  f{index}: repository(owner: $owner{index}, name: $name{index}) "
+        f"{{ object(expression: $file{index}) {{ ... on Blob {{ text }} }} }}"
+        for index in indices
+    )
+    variables: dict[str, str] = {}
+    for index, (repository, file) in enumerate(files):
+        variables[f"owner{index}"], _, variables[f"name{index}"] = repository.partition("/")
+        variables[f"file{index}"] = file
+    return f"query ({arguments}) {{\n  {_RATE_LIMIT}\n{fields}\n}}\n", variables

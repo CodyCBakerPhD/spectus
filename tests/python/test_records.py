@@ -3,6 +3,7 @@ import json
 import pytest
 
 from spectus.records import build_record, from_line, identity, minute_key, month_of, to_line, validate_record
+from spectus.schedules import Schedule
 
 
 def node(**check_suite_overrides):
@@ -50,6 +51,8 @@ def test_build_record_summarizes_a_finished_run():
         "conclusion": "failure",
         "created_at": "2026-10-01T09:59:59Z",
         "updated_at": "2026-10-01T10:05:12Z",
+        "scheduled_for": None,
+        "triggered_at": "2026-10-01T09:59:59Z",
         "started_at": "2026-10-01T10:00:10Z",
         "completed_at": "2026-10-01T10:05:10Z",
         "duration_seconds": 300,
@@ -79,6 +82,8 @@ def test_a_partial_rerun_is_timed_by_its_latest_attempt_alone():
     rerun = node(checkRuns={"nodes": [CARRIED_OVER, RERUN]}) | {"runAttempt": 2}
     record = build_record(rerun, attempt_started_at="2026-10-03T08:00:05Z")
     assert record["run_attempt"] == 2
+    assert record["created_at"] == "2026-10-01T09:59:59Z"
+    assert record["triggered_at"] == "2026-10-03T08:00:05Z"
     assert record["started_at"] == "2026-10-03T08:00:10Z"
     assert record["completed_at"] == "2026-10-03T08:04:55Z"
     assert record["duration_seconds"] == 285
@@ -87,6 +92,7 @@ def test_a_partial_rerun_is_timed_by_its_latest_attempt_alone():
 
 def test_a_rerun_whose_attempt_is_unknown_has_no_duration():
     record = build_record(node(checkRuns={"nodes": [CARRIED_OVER, RERUN]}) | {"runAttempt": 2})
+    assert record["triggered_at"] is None
     assert record["started_at"] is None
     assert record["completed_at"] == "2026-10-03T08:04:55Z"
     assert record["duration_seconds"] is None
@@ -100,6 +106,14 @@ def test_an_unfinished_run_has_no_conclusion_or_completion():
     assert record["completed_at"] is None
     assert record["started_at"] == "2026-10-01T10:00:10Z"
     validate_record(record)
+
+
+def test_only_a_scheduled_run_has_a_time_it_was_due():
+    hourly = (Schedule(cron="17 * * * *"),)
+    record = build_record(node(), schedules=hourly)
+    assert record["scheduled_for"] == "2026-10-01T09:17:00Z"
+    validate_record(record)
+    assert build_record(node() | {"event": "push"}, schedules=hourly)["scheduled_for"] is None
 
 
 def test_records_are_keyed_by_the_minute_and_month_their_run_was_created():

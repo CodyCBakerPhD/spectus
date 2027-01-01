@@ -46,6 +46,8 @@ class Workflow:
     name: str
     path: str
     repository: "Repository"
+    # The text of its file, whatever the commit
+    text: str | None = None
     runs: list[Run] = dataclasses.field(default_factory=list)
 
 
@@ -178,18 +180,24 @@ class FakeGitHub:
                     return _response(200, {"id": run_id, "run_started_at": run.attempt_started_at})
         return _response(404, {"message": "Not Found"})
 
-    def _graphql(self, payload: dict) -> HttpResponse:
-        query, variables = payload["query"], payload["variables"]
+    def _refusal(self, variables: dict) -> HttpResponse | None:
+        """Spend a point, and answer for a query that is not to succeed."""
         if self.points is not None:
             if self.points == 0:
                 return _response(200, {"errors": [{"type": "RATE_LIMIT", "code": "graphql_rate_limit"}]})
             self.points -= 1
         asked = json.dumps(variables)
-        for involved, response in self.unanswerable.items():
-            if f'"{involved}"' in asked:
-                return response
+        return next((answer for involved, answer in self.unanswerable.items() if f'"{involved}"' in asked), None)
+
+    def _graphql(self, payload: dict) -> HttpResponse:
+        query, variables = payload["query"], payload["variables"]
+        refusal = self._refusal(variables)
+        if refusal is not None:
+            return refusal
         if "repositoryOwner" in query:
             data = self._owner_repositories(variables)
+        elif "object(expression:" in query:
+            data = self._files(variables)
         elif "repository(owner:" in query:
             data = self._repositories(variables)
         elif "... on Workflow " in query:
@@ -240,6 +248,19 @@ class FakeGitHub:
                 None,
             )
             data[f"r{index}"] = {"nameWithOwner": found.name_with_owner} if found else None
+        return data
+
+    def _files(self, variables: dict) -> dict:
+        data: dict = {}
+        for key, file in variables.items():
+            if not key.startswith("file"):
+                continue
+            index = key.removeprefix("file")
+            repository = self.repositories.get(f"{variables[f'owner{index}']}/{variables[f'name{index}']}")
+            path = file.partition(":")[2]
+            texts = {workflow.path: workflow.text for workflow in repository.workflows} if repository else {}
+            found = {"text": texts[path]} if texts.get(path) is not None else None
+            data[f"f{index}"] = {"object": found} if repository else None
         return data
 
     def _workflows_by_id(self) -> dict[str, Workflow]:

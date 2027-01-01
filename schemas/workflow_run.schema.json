@@ -108,6 +108,14 @@
                     "minimum": 1,
                     "type": "integer"
                 },
+                "scheduled_for": {
+                    "description": "When a run on a schedule was due, worked out from the `cron` in its workflow file, since GitHub does not report it; null for any other run, or if it could not be told. The run is created later than this, sometimes by a lot.",
+                    "format": "date-time",
+                    "type": [
+                        "string",
+                        "null"
+                    ]
+                },
                 "started_at": {
                     "description": "When the first job of the latest attempt of the run started; jobs carried over from an earlier attempt are left out.",
                     "format": "date-time",
@@ -119,6 +127,14 @@
                 "status": {
                     "$ref": "#/$defs/RunStatus",
                     "description": "The status of the run when it was observed."
+                },
+                "triggered_at": {
+                    "description": "When the latest attempt of the run was triggered, which is when the run was created unless it was re-run; null if that is not known. The time from this to `started_at` is how long it waited for a runner.",
+                    "format": "date-time",
+                    "type": [
+                        "string",
+                        "null"
+                    ]
                 },
                 "updated_at": {
                     "description": "When the run was last updated before it was observed.",
@@ -240,6 +256,14 @@
             "minimum": 1,
             "type": "integer"
         },
+        "scheduled_for": {
+            "description": "When a run on a schedule was due, worked out from the `cron` in its workflow file, since GitHub does not report it; null for any other run, or if it could not be told. The run is created later than this, sometimes by a lot.",
+            "format": "date-time",
+            "type": [
+                "string",
+                "null"
+            ]
+        },
         "started_at": {
             "description": "When the first job of the latest attempt of the run started; jobs carried over from an earlier attempt are left out.",
             "format": "date-time",
@@ -251,6 +275,14 @@
         "status": {
             "$ref": "#/$defs/RunStatus",
             "description": "The status of the run when it was observed."
+        },
+        "triggered_at": {
+            "description": "When the latest attempt of the run was triggered, which is when the run was created unless it was re-run; null if that is not known. The time from this to `started_at` is how long it waited for a runner.",
+            "format": "date-time",
+            "type": [
+                "string",
+                "null"
+            ]
         },
         "updated_at": {
             "description": "When the run was last updated before it was observed.",

@@ -561,3 +561,50 @@ def test_a_run_github_describes_unexpectedly_is_reported_and_tried_again(github,
 
     strange.conclusion = "NEUTRAL"
     assert make_scanner()[0].scan(config(repositories=["con/spectus"])).appended == {"con/spectus": 1}
+
+
+NIGHTLY = "on:\n  schedule:\n    - cron: '0 3 * * *'\n"
+
+
+def test_scheduled_runs_are_recorded_with_the_time_they_were_due(github, make_scanner, data_dir):
+    repository = github.add_repository("con/spectus")
+    nightly = github.add_workflow(repository, "Nightly")
+    nightly.text = NIGHTLY
+    github.add_run(nightly, "2026-10-16T03:41:00Z", event="schedule")
+    github.add_run(nightly, "2026-10-17T03:12:30Z", event="schedule")
+    github.add_run(nightly, "2026-10-17T09:00:00Z", event="workflow_dispatch")
+    make_scanner()[0].scan(config(repositories=["con/spectus"]))
+
+    assert [record["scheduled_for"] for record in stored(data_dir)] == [
+        "2026-10-16T03:00:00Z",
+        "2026-10-17T03:00:00Z",
+        None,
+    ]
+    # Both runs are of the same commit, whose file is asked for once
+    (query,) = github.graphql_queries("object(expression:")
+    assert query["variables"]["file0"] == f"{'0' * 40}:{nightly.path}"
+    assert "file1" not in query["variables"]
+
+
+def test_a_scan_without_scheduled_runs_asks_for_no_files(github, spectus, make_scanner):
+    make_scanner()[0].scan(config(repositories=["con/spectus"]))
+    assert github.graphql_queries("object(expression:") == []
+
+
+def test_a_scheduled_run_whose_file_cannot_be_read_is_recorded_all_the_same(github, make_scanner, data_dir):
+    repository = github.add_repository("con/spectus")
+    gone = github.add_workflow(repository, "Gone")
+    refused = github.add_workflow(repository, "Refused")
+    readable = github.add_workflow(repository, "Readable")
+    readable.text = refused.text = NIGHTLY
+    for workflow in (gone, refused, readable):
+        github.add_run(workflow, "2026-10-17T03:12:30Z", event="schedule")
+    github.unanswerable[f"{'0' * 40}:{refused.path}"] = BAD_GATEWAY
+
+    result = make_scanner()[0].scan(config(repositories=["con/spectus"]))
+    assert result.appended == {"con/spectus": 3}
+    assert {record["workflow_name"]: record["scheduled_for"] for record in stored(data_dir)} == {
+        "Gone": None,
+        "Refused": None,
+        "Readable": "2026-10-17T03:00:00Z",
+    }

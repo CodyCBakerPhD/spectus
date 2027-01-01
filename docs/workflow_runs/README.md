@@ -51,7 +51,7 @@ The `data` branch holds `data/{owner}/{repository}/{YYYYMM}.jsonl`.
 Each line is a JSON object whose only key is the minute the run was created (UTC, `YYYY-MM-DDTHH:MM`), and whose value is one record:
 
 ```json
-{"2026-10-17T09:00":{"id":18000000001,"repository":"con/spectus","workflow_name":"Tests","workflow_path":".github/workflows/tests.yml","run_number":42,"run_attempt":1,"event":"push","status":"completed","conclusion":"success","created_at":"2026-10-17T09:00:12Z","updated_at":"2026-10-17T09:06:40Z","started_at":"2026-10-17T09:00:20Z","completed_at":"2026-10-17T09:06:38Z","duration_seconds":378,"head_branch":"main","head_sha":"…","actor":"octocat","url":"https://github.com/con/spectus/actions/runs/18000000001"}}
+{"2026-10-17T09:00":{"id":18000000001,"repository":"con/spectus","workflow_name":"Tests","workflow_path":".github/workflows/tests.yml","run_number":42,"run_attempt":1,"event":"push","status":"completed","conclusion":"success","created_at":"2026-10-17T09:00:12Z","updated_at":"2026-10-17T09:06:40Z","scheduled_for":null,"triggered_at":"2026-10-17T09:00:12Z","started_at":"2026-10-17T09:00:20Z","completed_at":"2026-10-17T09:06:38Z","duration_seconds":378,"head_branch":"main","head_sha":"…","actor":"octocat","url":"https://github.com/con/spectus/actions/runs/18000000001"}}
 ```
 
 A file holds the runs created in its month.
@@ -68,6 +68,13 @@ The records in them keep the name the repository had when they were written.
 Jobs that a partial re-run carried over from an earlier attempt are left out.
 They are taken from the run's first 100 jobs.
 
+`triggered_at` is when the latest attempt was triggered: when the run was created, or, for a re-run, when it was re-run.
+From then until `started_at`, the run was waiting to start.
+
+`scheduled_for` is when a run on a schedule was due, which can be long before GitHub created it.
+GitHub does not report it, so the scan works it out from the `cron` (and `timezone`) in the workflow file at the run's commit, as the last time any of its schedules was due before the run was created.
+A run so late that its schedule came due again in the meantime is therefore taken for the later one.
+
 ## How a scan stays cheap
 
 1. **Repositories.** The public repositories of each organization, and each listed repository, are looked up through GraphQL, which also follows renames.
@@ -79,6 +86,7 @@ They are taken from the run's first 100 jobs.
 3. **Listing.** For a repository that changed, its workflows are listed (REST, also conditional), and the newest runs of all of its workflows are paged through with GraphQL, many workflows per query, back to the newest run the previous scan saw.
    On a repository's first scan, it pages back 90 days.
 4. **Details.** The finished runs not yet recorded are fetched through GraphQL in batches of 50, along with the runs that had not finished when last seen, which are looked up directly by ID.
+   The workflow files of scheduled runs are read the same way, once per commit.
 
 What a scan leaves for the next (the ETags and cached responses, what the newest run of each repository looked like, the newest run seen of each workflow, and the unfinished runs) is kept with `actions/cache`.
 The cache is saved only once the records it describes are pushed.

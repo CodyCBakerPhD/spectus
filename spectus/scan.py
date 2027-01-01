@@ -13,7 +13,8 @@ One scan: find what changed in the configured repositories since the last scan, 
    through with GraphQL, many workflows per query, until reaching the newest run the previous scan saw (or, on a
    repository's first scan, the start of the backfill window).
 4. Details. Finished runs that are not recorded yet, and runs that were unfinished last time, are fetched in batches
-   through GraphQL, summarized as records, validated against the schema, and appended to the `data` branch.
+   through GraphQL, along with the workflow files of the scheduled ones, which tell when they were due. They are
+   summarized as records, validated against the schema, and appended to the `data` branch.
 
 A scan can stop at any point, out of time or out of rate limit, without losing ground. Records are appended batch by
 batch as they are fetched. Repositories are scanned in chunks, least recently checked first, and a repository's progress
@@ -36,6 +37,7 @@ from .cache import Cache
 from .config import Config
 from .github import GitHubClient, GitHubError, RateLimitError, Usage
 from .records import Record, build_record, format_datetime, parse_datetime, validate_record
+from .schedules import Schedule, parse_schedules
 from .storage import DataStore
 
 JSON = typing.Any
@@ -73,6 +75,13 @@ def _digest(newest_runs: JSON, /) -> str:
     fields = ("id", "run_attempt", "status", "conclusion", "updated_at")
     runs = [[run.get(field) for field in fields] for run in newest_runs["workflow_runs"]]
     return hashlib.sha256(json.dumps([newest_runs["total_count"], runs]).encode()).hexdigest()
+
+
+def _workflow_file(node: JSON, /) -> tuple[str, str]:
+    """Return the repository of a run's workflow file, and the file as it was at the run's commit."""
+    check_suite = node["checkSuite"]
+    path = (node.get("file") or {}).get("path")
+    return check_suite["repository"]["nameWithOwner"], f"{check_suite['commit']['oid']}:{path}"
 
 
 @dataclasses.dataclass
@@ -148,6 +157,8 @@ class Scanner:
         self._now = now
         self._deadline: datetime.datetime | None = None
         self._outages_in_a_row = 0
+        # By repository, and commit and path of the workflow file
+        self._schedules: dict[tuple[str, str], tuple[Schedule, ...]] = {}
 
     def scan(self, config: Config, /, *, deadline: datetime.datetime | None = None) -> ScanResult:
         """Scan every repository of a configuration, least recently checked first, until done or past the deadline."""
@@ -450,13 +461,18 @@ class Scanner:
         while len(chunk.to_fetch) >= fewest:
             batch = dict(itertools.islice(chunk.to_fetch.items(), queries.RUN_DETAILS_PER_QUERY))
             answered, unanswered = self._in_halves(list(batch), self._ask_details)
+            self._look_up_schedules([node for _, node in answered if node])
             new_records: list[Record] = []
             for node_id, node in answered:
                 # Null for a run deleted since it was listed
                 if not node:
                     continue
                 try:
-                    record = build_record(node, attempt_started_at=self._attempt_start(node))
+                    record = build_record(
+                        node,
+                        attempt_started_at=self._attempt_start(node),
+                        schedules=self._schedules.get(_workflow_file(node), ()),
+                    )
                     validate_record(record)
                 except ValueError as exception:
                     result.warnings.append(f"{batch[node_id][0]}: {exception}")
@@ -474,6 +490,29 @@ class Scanner:
                 result.appended[repository] = result.appended.get(repository, 0) + count
             for node_id in batch:
                 del chunk.to_fetch[node_id]
+
+    def _look_up_schedules(self, nodes: list[JSON], /) -> None:
+        """Read the schedules of the workflows that started the scheduled runs among these, as of each run's commit."""
+        scheduled = [node for node in nodes if node["event"] == "schedule" and node.get("file")]
+        files = dict.fromkeys(_workflow_file(node) for node in scheduled)
+        unknown = {
+            f"{repository}@{file}": (repository, file)
+            for repository, file in files
+            if (repository, file) not in self._schedules
+        }
+        if not unknown:
+            return
+
+        def ask(keys: list[str], retries: int) -> list[JSON]:
+            query, variables = queries.files_query([unknown[key] for key in keys])
+            data = self._client.graphql(query, variables, retries=retries)
+            return [data.get(f"f{index}") for index in range(len(keys))]
+
+        answered, _ = self._in_halves(list(unknown), ask)
+        for key, repository in answered:
+            # Null if the repository or the commit is gone, and without text if it is not a text file
+            text = ((repository or {}).get("object") or {}).get("text")
+            self._schedules[unknown[key]] = parse_schedules(text) if text else ()
 
     def _attempt_start(self, node: JSON, /) -> str | None:
         """Return when the latest attempt of a run that was re-run started, which only the REST API says."""

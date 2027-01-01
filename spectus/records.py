@@ -13,6 +13,8 @@ import typing
 
 import jsonschema
 
+from .schedules import Schedule, last_due
+
 SCHEMAS_DIRECTORY = pathlib.Path(__file__).parent.parent / "schemas"
 WORKFLOW_RUN_SCHEMA_PATH = SCHEMAS_DIRECTORY / "workflow_run.schema.json"
 
@@ -65,7 +67,13 @@ def from_line(line: str, /) -> Record:
     return typing.cast("Record", record)
 
 
-def build_record(node: JSON, /, *, attempt_started_at: str | None = None) -> Record:
+def build_record(
+    node: JSON,
+    /,
+    *,
+    attempt_started_at: str | None = None,
+    schedules: tuple[Schedule, ...] = (),
+) -> Record:
     """
     Summarize a `WorkflowRun` node from the `RUN_DETAILS` query as a record.
 
@@ -77,8 +85,13 @@ def build_record(node: JSON, /, *, attempt_started_at: str | None = None) -> Rec
         When the latest attempt of a run that was re-run started. Re-running only the failed jobs leaves the others
         listed with the times of the attempt they ran in, so jobs that started earlier are left out of the timing.
         Without it, the start and duration of a run that was re-run are left unknown.
+    schedules : tuple of Schedule, optional
+        The schedules of the run's workflow, which tell when a scheduled run was due.
 
     """
+    created_at = parse_datetime(node["createdAt"])
+    due_at = last_due(schedules, created_at) if node["event"] == "schedule" else None
+    triggered_at = node["createdAt"] if node["runAttempt"] == 1 else attempt_started_at
     check_suite = node["checkSuite"]
     check_runs = [run for run in (check_suite.get("checkRuns") or {}).get("nodes") or [] if run]
     if attempt_started_at is not None:
@@ -107,8 +120,10 @@ def build_record(node: JSON, /, *, attempt_started_at: str | None = None) -> Rec
         "event": node["event"],
         "status": status,
         "conclusion": check_suite["conclusion"].lower() if check_suite.get("conclusion") else None,
-        "created_at": format_datetime(parse_datetime(node["createdAt"])),
+        "created_at": format_datetime(created_at),
         "updated_at": format_datetime(parse_datetime(node["updatedAt"])),
+        "scheduled_for": format_datetime(due_at) if due_at else None,
+        "triggered_at": format_datetime(parse_datetime(triggered_at)) if triggered_at else None,
         "started_at": format_datetime(started_at) if started_at else None,
         "completed_at": format_datetime(completed_at) if completed_at else None,
         "duration_seconds": duration_seconds,
