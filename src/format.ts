@@ -21,11 +21,13 @@ export function escape_plot_text(value: string): string {
 
 /** A whole number with thousands separators, e.g. "12,345". */
 export function format_count(value: number): string {
+    if (!Number.isFinite(value)) return EMPTY;
     return value.toLocaleString("en-US");
 }
 
 /** An average of counts, to one decimal place, e.g. "2.4"; "<0.1" for one that would round to nothing. */
 export function format_average(value: number): string {
+    if (!Number.isFinite(value)) return EMPTY;
     if (value > 0 && value < 0.05) return "<0.1";
     return value.toLocaleString("en-US", { maximumFractionDigits: 1 });
 }

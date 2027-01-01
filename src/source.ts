@@ -15,7 +15,8 @@ export function parse_source(text: string): string | null {
     const name = text
         .trim()
         .replace(/^https:\/\/github\.com\//, "")
-        .replace(/\/$/, "");
+        .replace(/\/$/, "")
+        .replace(/\.git$/, "");
     const repository = name.includes("/") ? name : `${name}/${USUAL_NAME}`;
     return REPOSITORY.test(repository) ? repository : null;
 }

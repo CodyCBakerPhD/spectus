@@ -2,6 +2,7 @@ import { test as base, expect } from "@playwright/test";
 import { createHash } from "node:crypto";
 import { mkdir, writeFile } from "node:fs/promises";
 import { resolve } from "node:path";
+import { DATA_FILES } from "../../src/sample-data.ts";
 import { fixClock, SAMPLE_PAGE, setupDataMocks, waitForPlotsToRender } from "../fixtures/page-mocks.js";
 
 const COVERAGE_ENABLED = process.env.PW_COVERAGE === "1";
@@ -164,6 +165,62 @@ test.describe("Spectus workflow runs page", () => {
         );
         await expect(page).toHaveURL(/\?source=someone%2Frecords$/);
         expect([...requested]).toEqual(["dandi/spectus-data", "someone/records"]);
+    });
+
+    test("a source cannot run a script or link elsewhere, whatever its records hold", async ({ page }) => {
+        // Kept here, since going to another address forgets what the page before held
+        const ran = [];
+        await page.exposeFunction("report_script", (text) => ran.push(text));
+        const payload = '<img src="x" onerror="window.report_script(document.title)">';
+        const now = `${new Date().toISOString().slice(0, 19)}Z`;
+        const month = now.slice(0, 7).replace("-", "");
+        const run = {
+            ...Object.values(JSON.parse(DATA_FILES["sample-org/202610.jsonl"].split("\n")[0]))[0],
+            ...Object.fromEntries(
+                ["created_at", "updated_at", "triggered_at", "started_at", "completed_at"].map((field) => [field, now])
+            ),
+            repository: "evil/x",
+            event: "schedule",
+            schedules: [payload],
+            scheduled_for: now,
+            url: "https://github.com/login/oauth/authorize?client_id=x",
+        };
+        // One that is as it should be but for its text, and for each field one that holds the payload.  Each is of a
+        // repository of its own, so that no average of several runs hides what it holds.
+        const names = ["evil/x", ...Object.keys(run).map((_, index) => `evil/x${index}`)];
+        const records = [
+            { ...run, workflow_name: payload, head_branch: payload, actor: payload, workflow_path: payload },
+            ...Object.keys(run).map((field, index) => ({
+                ...run,
+                id: index + 1,
+                repository: names[index + 1],
+                [field]: payload,
+            })),
+        ];
+        await page.route("https://raw.githubusercontent.com/**", (route) =>
+            route.fulfill({
+                status: 200,
+                headers: { "access-control-allow-origin": "*" },
+                body: route.request().url().endsWith("manifest.json")
+                    ? JSON.stringify({
+                          format: 1,
+                          generated_at: now,
+                          repositories: Object.fromEntries(names.map((name) => [name, [month]])),
+                      })
+                    : records.map((record) => `${JSON.stringify({ [now.slice(0, 16)]: record })}\n`).join(""),
+            })
+        );
+        await page.goto("/?source=evil&timing=table&durations=table&over_time=table");
+        await expect(page.locator("#timing_table")).toContainText(payload);
+        const has_nothing_foreign = async () => {
+            await expect(page.locator(".page-content img, .page-content a[href*=authorize]")).toHaveCount(0);
+            expect(ran).toEqual([]);
+        };
+        await has_nothing_foreign();
+        await page.goto("/?source=evil&repo=evil/x&lanes=workflow");
+        await waitForPlotsToRender(page);
+        await expect(page.locator("#data_status")).toContainText("could not be read");
+        await has_nothing_foreign();
     });
 
     test("the page says so when there are no records", async ({ page }) => {

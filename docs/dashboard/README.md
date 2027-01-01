@@ -37,10 +37,12 @@ A run is triggered late by the time from when it was due to when GitHub created 
 
 The page reads its records from the `viewer` branch of a GitHub repository, straight from GitHub, so it shows new ones without being rebuilt (GitHub may serve a file for some five minutes after it has changed).
 Which repository is the `?source=` parameter, or **Source** in the page's settings: its `owner/name`, its address, or only its owner if it is called `spectus-data`.
-Without one, it is the `spectus-data` of the owner of the repository the page was built in, or `$SPECTUS_DATA_REPOSITORY` if that was set for the build.
+Without one, it is the `spectus-data` of the owner of the repository the page was built in, or what its repository variable `SPECTUS_DATA_REPOSITORY` said when it was built.
 
 [spectus-data](https://github.com/CodyCBakerPhD/spectus-data) describes how such a repository is set up, and holds the schemas of its files.
 It has to be public, since the page reads it without signing in.
+
+The source can be anyone's, so the page reads only records in which every field is what it should be (`src/validation.ts`), and a content security policy keeps it from running any script but its own.
 
 The page's time window ends at the last scan, and the line under the totals says when that was.
 Each run is counted once, in its latest recorded state.

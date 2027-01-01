@@ -4,12 +4,28 @@
  */
 
 /** Parameters that hold on every tab; the others belong to the tab they were set on. */
-const KEPT_PARAMETERS = ["test", "sample_data"];
+const KEPT_PARAMETERS = ["test", "sample_data", "source"];
+
+function tab_links(): HTMLAnchorElement[] {
+    return Array.from(document.querySelectorAll<HTMLAnchorElement>(".site-tab[data-tab]"));
+}
+
+/** Has each tab's link carry along what holds on every tab. */
+export function link_tabs(search: string): void {
+    const parameters = new URLSearchParams(search);
+    const kept = KEPT_PARAMETERS.filter((name) => parameters.has(name)).map((name) => {
+        const value = parameters.get(name)!;
+        return value ? `${name}=${encodeURIComponent(value)}` : name;
+    });
+    for (const link of tab_links()) {
+        link.href = `?${[...kept, `tab=${encodeURIComponent(link.dataset.tab!)}`].join("&")}`;
+    }
+}
 
 /** Opens the tab the address names, or the first one, and marks its link. */
 export function open_tab(search: string): void {
     const parameters = new URLSearchParams(search);
-    const links = Array.from(document.querySelectorAll<HTMLAnchorElement>(".site-tab[data-tab]"));
+    const links = tab_links();
     const names = links.map((link) => link.dataset.tab!);
     const requested = parameters.get("tab");
     const current = requested !== null && names.includes(requested) ? requested : names[0];
@@ -17,12 +33,8 @@ export function open_tab(search: string): void {
     for (const [index, link] of links.entries()) {
         if (names[index] === current) link.setAttribute("aria-current", "page");
         else link.removeAttribute("aria-current");
-        const kept = KEPT_PARAMETERS.filter((name) => parameters.has(name)).map((name) => {
-            const value = parameters.get(name)!;
-            return value ? `${name}=${encodeURIComponent(value)}` : name;
-        });
-        link.href = `?${[...kept, `tab=${encodeURIComponent(names[index])}`].join("&")}`;
     }
+    link_tabs(search);
     // Into view, where the tabs do not all fit
     const open = links[names.indexOf(current)];
     const row = open.parentElement!;

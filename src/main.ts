@@ -51,17 +51,17 @@ import {
     type WorkflowStatus,
 } from "./stats.js";
 import {
-    github_link,
     outcome_badge,
     render_sortable_table,
-    repository_url,
+    repository_link,
     render_totals,
+    run_link,
     type TableColumn,
 } from "./tables.js";
 import type { WorkflowRun } from "./data.js";
 import { type Lanes, run_timing, type Span, workflow_timings, type WorkflowTiming } from "./timing.js";
 import { parse_source, source_url } from "./source.js";
-import { open_tab } from "./tabs.js";
+import { link_tabs, open_tab } from "./tabs.js";
 import { read_test_injection } from "./test-injection.js";
 
 declare const __APP_VERSION__: string;
@@ -97,7 +97,7 @@ interface State {
 }
 
 const DEFAULTS: State = {
-    source: __DATA_REPOSITORY__,
+    source: parse_source(__DATA_REPOSITORY__) ?? __DATA_REPOSITORY__,
     repository: "all",
     period: "30",
     event: "all",
@@ -238,7 +238,7 @@ function parse_param<K extends keyof State>(key: K, value: string | null): State
     };
     if (key === "log_scale") return (value === "true") as State[K];
     // One that names no repository is kept as it is, to say so rather than show the records of another
-    if (key === "source") return (parse_source(value) ?? value) as State[K];
+    if (key === "source") return (value.trim() ? (parse_source(value) ?? value) : DEFAULTS.source) as State[K];
     if (allowed[key] && !allowed[key]!.includes(value)) return null;
     return value as State[K];
 }
@@ -299,6 +299,7 @@ function push_url() {
     // A bare `?test` stays bare, rather than becoming `?test=`
     const query = params.toString().replace(/=(?=&|$)/g, "");
     window.history.pushState({}, "", window.location.pathname + (query ? `?${query}` : "") + window.location.hash);
+    link_tabs(window.location.search);
 }
 
 function apply_view_visibility() {
@@ -367,7 +368,7 @@ function bind_controls() {
         // What was selected is among the records of the source before
         state.repository = DEFAULTS.repository;
         state.event = DEFAULTS.event;
-        on_change("source", source.value.trim() ? parse_param("source", source.value)! : DEFAULTS.source, true);
+        on_change("source", parse_param("source", source.value)!, true);
         sync_controls();
     });
     const event_filter = document.getElementById("event_filter") as HTMLSelectElement | null;
@@ -389,6 +390,7 @@ function bind_controls() {
     window.addEventListener("popstate", () => {
         const { source, repository, period } = state;
         sync_from_url();
+        link_tabs(window.location.search);
         if (state.source !== source || state.repository !== repository || state.period !== period) {
             void load_and_render();
         } else render_all();
@@ -408,17 +410,19 @@ function window_of(current: Manifest): { start: Date; end: Date } {
     return { start: new Date(end.getTime() - Number(state.period) * DAY_MS), end };
 }
 
-function populate_repositories(current: Manifest) {
+/** Fills the repository selector with what the source has, or with nothing but the choice of all before that is known. */
+function populate_repositories(current: Manifest | null) {
     const select = document.getElementById("repository_selector") as HTMLSelectElement | null;
     if (!select) return;
-    const repositories = select_repositories(current, "all");
+    const repositories = current ? select_repositories(current, "all") : [];
     const owners = new Map<string, string[]>();
     for (const repository of repositories) {
         const owner = repository.split("/")[0];
         owners.set(owner, [...(owners.get(owner) ?? []), repository]);
     }
     select.innerHTML = "";
-    select.append(new Option(`All repositories (${format_count(repositories.length)})`, "all"));
+    const count = current ? ` (${format_count(repositories.length)})` : "";
+    select.append(new Option(`All repositories${count}`, "all"));
     for (const [owner, owned] of owners) {
         const group = document.createElement("optgroup");
         group.label = owner;
@@ -427,6 +431,11 @@ function populate_repositories(current: Manifest) {
         select.append(group);
     }
     ensure_option("repository_selector", state.repository, state.repository);
+}
+
+function window_bounds(current: Manifest): [Date, Date] {
+    const { start, end } = window_of(current);
+    return [start, end];
 }
 
 function populate_events(runs: WorkflowRun[]) {
@@ -453,6 +462,21 @@ function describe_failure(error: unknown): string {
 /** Loads the runs of the selected repositories and period, then draws everything; a newer load supersedes it. */
 async function load_and_render(): Promise<void> {
     const generation = ++load_generation;
+    const is_superseded = () => generation !== load_generation;
+    try {
+        await load(is_superseded);
+    } catch (error) {
+        if (is_superseded()) return;
+        console.error(error);
+        manifest = null;
+        selection_runs = null;
+        missing_data = null;
+        load_error = describe_failure(error);
+        render_all();
+    }
+}
+
+async function load(is_superseded: () => boolean): Promise<void> {
     if (loader_source !== state.source) {
         loader = open_source(state.source);
         loader_source = state.source;
@@ -462,18 +486,13 @@ async function load_and_render(): Promise<void> {
         selection_runs = null;
         missing_data = null;
         load_error = parse_source(state.source) ? null : `"${state.source}" is not the name of a GitHub repository.`;
+        // What they offer is of the source before
+        populate_repositories(null);
+        populate_events([]);
         render_all();
         if (load_error) return;
-        let loaded: Manifest;
-        try {
-            loaded = await loader.manifest();
-        } catch (error) {
-            if (generation !== load_generation) return;
-            console.error(error);
-            load_error = describe_failure(error);
-            return render_all();
-        }
-        if (generation !== load_generation) return;
+        const loaded = await loader.manifest();
+        if (is_superseded()) return;
         manifest = loaded;
         populate_repositories(manifest);
     }
@@ -487,20 +506,26 @@ async function load_and_render(): Promise<void> {
         missing_data = null;
         render_all();
     }
-    const { runs, failed } = await loader.load(paths);
-    if (generation !== load_generation) return;
+    const { runs, failed, unreadable } = await loader.load(paths);
+    if (is_superseded()) return;
     const nothing_loaded = failed.length > 0 && failed.length === paths.length;
     load_error = nothing_loaded ? "Failed to load the workflow runs." : null;
-    missing_data =
-        failed.length > 0 && !nothing_loaded
-            ? `${failed.length} of ${paths.length} data files failed to load, so runs are missing here.`
-            : null;
+    missing_data = nothing_loaded ? null : describe_missing(failed.length, paths.length, unreadable);
     // A file holds the runs of every repository of its owner
     const selected = new Set(repositories);
     organization_runs = filter_runs(latest_records(runs), { start, end, event: "all" });
     selection_runs = nothing_loaded ? null : organization_runs.filter((run) => selected.has(run.repository));
     populate_events(selection_runs ?? []);
     render_all();
+}
+
+/** What to say when a part of the records could not be loaded or read, if one could not. */
+function describe_missing(failed: number, files: number, unreadable: number): string | null {
+    const problems = [
+        ...(failed ? [`${failed} of ${files} data files failed to load`] : []),
+        ...(unreadable ? [`${format_count(unreadable)} record${unreadable === 1 ? "" : "s"} could not be read`] : []),
+    ];
+    return problems.length ? `${problems.join(" and ")}, so runs are missing here.` : null;
 }
 
 // ── Rendering ────────────────────────────────────────────────────────────────
@@ -601,12 +626,11 @@ function render_tables() {
     const runs = visible_runs();
     const current = manifest;
     const over_time_table = document.getElementById("over_time_table");
-    if (over_time_table && current) {
-        const { start, end } = window_of(current);
-        const series = outcomes_over_time(runs, start, end, state.aggregation);
-        const rows = series.bins.map((bin, index) => ({
+    if (over_time_table) {
+        const series = current ? outcomes_over_time(runs, ...window_bounds(current), state.aggregation) : null;
+        const rows = (selection_runs && series ? series.bins : []).map((bin, index) => ({
             bin,
-            counts: Object.fromEntries(OUTCOMES.map((outcome) => [outcome, series.counts[outcome][index]])),
+            counts: Object.fromEntries(OUTCOMES.map((outcome) => [outcome, series!.counts[outcome][index]])),
         }));
         const label = { daily: "Date", weekly: "Week of", monthly: "Month" }[state.aggregation];
         render_sortable_table(
@@ -629,7 +653,8 @@ function render_tables() {
                     render: (row) => format_percent(success_rate(row.counts.succeeded, row.counts.failed)),
                 },
             ],
-            [...rows].reverse()
+            [...rows].reverse(),
+            empty_message()
         );
     }
 
@@ -644,7 +669,7 @@ function render_tables() {
             {
                 label: "Repository",
                 sort_value: (row) => row.repository,
-                render: (row) => github_link(repository_url(row.latest), row.repository),
+                render: (row) => repository_link(row.latest),
                 align_left: true,
             },
             {
@@ -663,8 +688,8 @@ function render_tables() {
                 label: "When",
                 sort_value: (row) => Date.parse(row.latest.created_at),
                 render: (row) =>
-                    github_link(
-                        row.latest.url,
+                    run_link(
+                        row.latest,
                         format_relative(new Date(row.latest.created_at), now),
                         `#${row.latest.run_number} on ${row.latest.head_branch ?? "a deleted branch"}, ` +
                             `${format_timestamp(new Date(row.latest.created_at))}`
@@ -751,8 +776,8 @@ function render_tables() {
                 sort_value: (row) => row.longest_wait,
                 render: (row) =>
                     row.longest_waiting
-                        ? github_link(
-                              row.longest_waiting.url,
+                        ? run_link(
+                              row.longest_waiting,
                               format_duration(row.longest_wait),
                               `#${row.longest_waiting.run_number}, triggered ` +
                                   format_timestamp(new Date(row.longest_waiting.triggered_at!))

@@ -7,6 +7,7 @@ describe("parse_source", () => {
         ["dandi/records", "dandi/records"],
         [" dandi/.github ", "dandi/.github"],
         ["https://github.com/dandi/records/", "dandi/records"],
+        ["https://github.com/dandi/records.git", "dandi/records"],
         ["https://github.com/dandi", "dandi/spectus-data"],
         ["dandi/", "dandi/spectus-data"],
     ])("takes %j for %s", (text, repository) => {

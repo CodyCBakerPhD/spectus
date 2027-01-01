@@ -7,6 +7,8 @@
  * record.  The schemas of both are in that repository.
  */
 
+import { read_manifest, read_run } from "./validation.js";
+
 /** One workflow run, as recorded by the scan. */
 export interface WorkflowRun {
     id: number;
@@ -45,6 +47,8 @@ export interface Manifest {
     generated_at: string;
     /** The months (`YYYYMM`) each repository (`owner/name`) has records for. */
     repositories: Record<string, string[]>;
+    /** In how many parts an owner's file for a month (`owner/YYYYMM`) is, where it is too large for one. */
+    parts: Record<string, number>;
 }
 
 /** The version of the format this page reads. */
@@ -60,20 +64,31 @@ export class ResponseError extends Error {
     }
 }
 
-/** A manifest in a format other than the one this page reads. */
+/** A manifest in a format other than the one this page reads, or in none at all. */
 export class FormatError extends Error {}
 
-/** Reads the records out of the text of a `.jsonl` file, skipping blank lines. */
-export function parse_jsonl(text: string): WorkflowRun[] {
-    const runs: WorkflowRun[] = [];
-    for (const line of text.split("\n")) {
-        if (!line.trim()) continue;
-        const entry = JSON.parse(line) as Record<string, WorkflowRun>;
-        const values = Object.values(entry);
-        if (values.length !== 1) throw new Error(`Expected one record per line, got: ${line.slice(0, 200)}`);
-        runs.push(values[0]);
+export interface ParsedRuns {
+    runs: WorkflowRun[];
+    /** How many lines do not hold a record that can be read. */
+    unreadable: number;
+}
+
+/** Reads the records out of the text of a `.jsonl` file, passing over blank lines and ones that make no sense. */
+export function parse_jsonl(text: string): ParsedRuns {
+    const lines = text.split("\n").filter((line) => line.trim());
+    const runs = lines.map(read_line).filter((run) => run !== null);
+    return { runs, unreadable: lines.length - runs.length };
+}
+
+function read_line(line: string): WorkflowRun | null {
+    let entry: unknown;
+    try {
+        entry = JSON.parse(line);
+    } catch {
+        return null;
     }
-    return runs;
+    const records = typeof entry === "object" && entry !== null ? Object.values(entry) : [];
+    return records.length === 1 ? read_run(records[0]) : null;
 }
 
 /** The months (`YYYYMM`, UTC) from the one holding `start` to the one holding `end`, oldest first. */
@@ -103,15 +118,21 @@ export function select_repositories(manifest: Manifest, selection: string): stri
     return repositories.filter((repository) => repository.split("/")[0] === selection);
 }
 
-/** The data files (`owner/YYYYMM.jsonl`) holding the runs of some repositories created in some months. */
+/**
+ * The data files holding the runs of some repositories created in some months: `owner/YYYYMM.jsonl`, and where that is in
+ * several parts, `owner/YYYYMM.2.jsonl` and so on.
+ */
 export function data_files(manifest: Manifest, repositories: string[], months: string[]): string[] {
     const wanted = new Set(months);
     const files = repositories.flatMap((repository) =>
         (manifest.repositories[repository] ?? [])
             .filter((month) => wanted.has(month))
-            .map((month) => `${repository.split("/")[0]}/${month}.jsonl`)
+            .map((month) => `${repository.split("/")[0]}/${month}`)
     );
-    return Array.from(new Set(files));
+    return Array.from(new Set(files)).flatMap((file) => [
+        `${file}.jsonl`,
+        ...Array.from({ length: (manifest.parts[file] ?? 1) - 1 }, (_, index) => `${file}.${index + 2}.jsonl`),
+    ]);
 }
 
 /**
@@ -130,16 +151,14 @@ export function latest_records(runs: WorkflowRun[]): WorkflowRun[] {
 /** Requests a file by its path on the `viewer` branch. */
 export type Fetcher = (path: string) => Promise<Response>;
 
-export interface LoadedRuns {
-    /** The records of the files that loaded, in no particular order. */
-    runs: WorkflowRun[];
+export interface LoadedRuns extends ParsedRuns {
     /** The files that did not. */
     failed: string[];
 }
 
 /** Fetches the manifest and data files, each file at most once, a few at a time. */
 export class RunLoader {
-    private readonly files = new Map<string, Promise<WorkflowRun[]>>();
+    private readonly files = new Map<string, Promise<ParsedRuns>>();
     private readonly loaded = new Set<string>();
 
     constructor(
@@ -151,8 +170,15 @@ export class RunLoader {
 
     /** The manifest, which says what there is to load. */
     async manifest(): Promise<Manifest> {
-        const manifest = JSON.parse(await this.fetch_text("manifest.json")) as Manifest;
-        if (manifest.format !== FORMAT) throw new FormatError(`Expected format ${FORMAT}, got ${manifest.format}`);
+        const text = await this.fetch_text("manifest.json");
+        let content: unknown;
+        try {
+            content = JSON.parse(text);
+        } catch {
+            throw new FormatError("The manifest is not JSON");
+        }
+        const manifest = read_manifest(content, new Date());
+        if (manifest?.format !== FORMAT) throw new FormatError(`The manifest is not in format ${FORMAT}`);
         return manifest;
     }
 
@@ -163,7 +189,7 @@ export class RunLoader {
 
     /** The records of the given data files, along with which of the files could not be loaded. */
     async load(paths: string[]): Promise<LoadedRuns> {
-        const results: WorkflowRun[][] = [];
+        const results: ParsedRuns[] = [];
         const failed: string[] = [];
         const queue = [...paths];
         const worker = async () => {
@@ -177,10 +203,14 @@ export class RunLoader {
             }
         };
         await Promise.all(Array.from({ length: Math.min(this.concurrency, paths.length) }, worker));
-        return { runs: results.flat(), failed };
+        return {
+            runs: results.flatMap(({ runs }) => runs),
+            unreadable: results.reduce((sum, { unreadable }) => sum + unreadable, 0),
+            failed,
+        };
     }
 
-    private load_file(path: string): Promise<WorkflowRun[]> {
+    private load_file(path: string): Promise<ParsedRuns> {
         let file = this.files.get(path);
         if (!file) {
             file = this.fetch_text(path).then(parse_jsonl);

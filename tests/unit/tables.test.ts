@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { WorkflowRun } from "../../src/data.js";
 import {
-    github_link,
     outcome_badge,
     render_sortable_table,
     render_totals,
-    repository_url,
+    repository_link,
+    run_link,
     type TableColumn,
 } from "../../src/tables.js";
 
@@ -105,19 +105,27 @@ describe("outcome_badge", () => {
     });
 });
 
-describe("github_link", () => {
-    it("links to GitHub only", () => {
-        expect(github_link("https://github.com/con/spectus", "con/spectus", "Go")).toBe(
-            '<a class="table-cell-link" href="https://github.com/con/spectus" target="_blank" rel="noopener" title="Go">con/spectus</a>'
-        );
-        expect(github_link("javascript:alert(1)", "<b>x</b>")).toBe("<span>&lt;b&gt;x&lt;/b&gt;</span>");
-    });
-});
+describe("links", () => {
+    const run = { repository: "con/spectus", url: "https://github.com/con/old-name/actions/runs/123" } as WorkflowRun;
 
-describe("repository_url", () => {
-    it("is the run's address up to its repository", () => {
-        const run = { url: "https://github.com/con/spectus/actions/runs/123" } as WorkflowRun;
-        expect(repository_url(run)).toBe("https://github.com/con/spectus");
+    it("lead to a run and to its repository, by the name that has now", () => {
+        expect(run_link(run, "2 days ago", "#7")).toBe(
+            '<a class="table-cell-link" href="https://github.com/con/old-name/actions/runs/123" target="_blank" rel="noopener" title="#7">2 days ago</a>'
+        );
+        expect(repository_link(run)).toBe(
+            '<a class="table-cell-link" href="https://github.com/con/spectus" target="_blank" rel="noopener">con/spectus</a>'
+        );
+    });
+
+    it.each([
+        "javascript:alert(1)",
+        "https://github.invalid/con/spectus/actions/runs/123",
+        "https://github.com/login/oauth/authorize?client_id=x",
+        "https://github.com/evil/x/releases/download/v1/x.exe",
+        "https://github.com/con/spectus/actions/runs/123/../../../../evil",
+    ])("lead nowhere for a run at %s", (url) => {
+        expect(run_link({ ...run, url }, "<b>x</b>", '"')).toBe('<span title="&quot;">&lt;b&gt;x&lt;/b&gt;</span>');
+        expect(repository_link({ ...run, url })).toBe("<span>con/spectus</span>");
     });
 });
 

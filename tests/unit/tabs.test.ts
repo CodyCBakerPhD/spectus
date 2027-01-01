@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { open_tab } from "../../src/tabs.js";
+import { link_tabs, open_tab } from "../../src/tabs.js";
 
 beforeEach(() => {
     document.body.innerHTML = `
@@ -60,6 +60,12 @@ describe("open_tab", () => {
         open_tab("");
         const unbuilt = document.querySelector('.site-tab[aria-disabled="true"]')!;
         expect([unbuilt.hasAttribute("href"), unbuilt.hasAttribute("aria-current")]).toEqual([false, false]);
+    });
+
+    it("keeps the source across tabs, also one chosen since", () => {
+        open_tab("?period=90");
+        link_tabs("?source=dandi%2Frecords&period=90");
+        expect(links()[1].getAttribute("href")).toBe("?source=dandi%2Frecords&tab=figure");
     });
 
     it("keeps the sample data across tabs", () => {

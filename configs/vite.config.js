@@ -1,6 +1,7 @@
 import { defineConfig } from "vite";
 import { readFileSync } from "node:fs";
 import { execSync } from "node:child_process";
+import { createHash } from "node:crypto";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url)));
 
@@ -14,13 +15,50 @@ try {
 // The repository this is built in, and the one the page reads from unless `?source=` names another: the `spectus-data` of
 // the same owner, so that a fork of the page shows its own
 const REPOSITORY = process.env.GITHUB_REPOSITORY ?? "CodyCBakerPhD/spectus";
-const DATA_REPOSITORY = process.env.SPECTUS_DATA_REPOSITORY ?? `${REPOSITORY.split("/")[0]}/spectus-data`;
+const DATA_REPOSITORY = process.env.SPECTUS_DATA_REPOSITORY || `${REPOSITORY.split("/")[0]}/spectus-data`;
 
 /** Has GitHub Pages serve the files as they are, rather than leave out those Jekyll would. */
 const no_jekyll = {
     name: "spectus-no-jekyll",
     generateBundle() {
         this.emitFile({ type: "asset", fileName: ".nojekyll", source: "" });
+    },
+};
+
+/**
+ * Lets the built page run no script but its own, whatever else should end up in it: the records it shows can be anyone's.
+ * The inline script that sets the theme is allowed by its hash.  Not while developing, when Vite adds scripts itself.
+ */
+const content_security_policy = {
+    name: "spectus-content-security-policy",
+    apply: "build",
+    transformIndexHtml: {
+        order: "post",
+        handler(html) {
+            const hashes = Array.from(
+                html.matchAll(/<script>([\s\S]*?)<\/script>/g),
+                ([, script]) => `'sha256-${createHash("sha256").update(script).digest("base64")}'`
+            );
+            const policy = [
+                "default-src 'none'",
+                `script-src 'self' ${hashes.join(" ")}`,
+                // Plotly sets styles on what it draws
+                "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+                "font-src https://fonts.gstatic.com",
+                // The latter two for downloading a plot as an image
+                "img-src 'self' data: blob:",
+                "connect-src https://raw.githubusercontent.com",
+                "base-uri 'none'",
+                "form-action 'none'",
+            ].join("; ");
+            return [
+                {
+                    tag: "meta",
+                    attrs: { "http-equiv": "Content-Security-Policy", content: policy },
+                    injectTo: "head-prepend",
+                },
+            ];
+        },
     },
 };
 
@@ -34,7 +72,7 @@ export default defineConfig({
         // Plotly alone is some 4.5 MB minified, and the page has nothing to split off from it
         chunkSizeWarningLimit: 5000,
     },
-    plugins: [no_jekyll],
+    plugins: [no_jekyll, content_security_policy],
     define: {
         __APP_VERSION__: JSON.stringify(version),
         __GIT_HASH__: JSON.stringify(gitHash),

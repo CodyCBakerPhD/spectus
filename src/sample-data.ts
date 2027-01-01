@@ -265,6 +265,7 @@ export const DATA_FILES = build_files();
 export const MANIFEST: Manifest = {
     generated_at: GENERATED_AT,
     format: FORMAT,
+    parts: {},
     repositories: Object.fromEntries(
         [...new Set(RECORDS.map((run) => run.repository))]
             .sort()

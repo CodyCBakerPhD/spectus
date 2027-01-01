@@ -80,6 +80,13 @@ describe("format_relative", () => {
     });
 });
 
+describe("numbers that are none", () => {
+    it("are written as a dash, whatever they are", () => {
+        const text = "<img>" as unknown as number;
+        expect([format_average(text), format_count(text), format_average(NaN)]).toEqual(["—", "—", "—"]);
+    });
+});
+
 describe("format_average", () => {
     it("keeps one decimal place, and does not round a little down to nothing", () => {
         expect([0, 0.01, 0.25, 2, 12.34].map(format_average)).toEqual(["0", "<0.1", "0.3", "2", "12.3"]);

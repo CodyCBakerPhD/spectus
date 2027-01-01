@@ -15,6 +15,7 @@ import { DATA_FILES, MANIFEST, RERUN_ID, sample_response } from "../../src/sampl
 
 const manifest: Manifest = {
     format: FORMAT,
+    parts: { "dandi/202610": 3 },
     generated_at: "2026-10-17T12:00:00Z",
     repositories: {
         "dandi/dandi-cli": ["202609", "202610"],
@@ -24,18 +25,33 @@ const manifest: Manifest = {
 };
 
 describe("parse_jsonl", () => {
+    const [first, second] = DATA_FILES["sample-org/202610.jsonl"].split("\n");
+
     it("reads the record out of each line, skipping blank ones", () => {
-        const text = '{"2026-10-01T00:00":{"id":1}}\n\n{"2026-10-02T00:00":{"id":2}}\n';
-        expect(parse_jsonl(text).map((run) => run.id)).toEqual([1, 2]);
+        const { runs, unreadable } = parse_jsonl(`${first}\n\n${second}\n`);
+        expect(runs.map((run) => ({ [run.created_at.slice(0, 16)]: run }))).toEqual(
+            [first, second].map((line) => JSON.parse(line))
+        );
+        expect(unreadable).toBe(0);
     });
 
-    it("rejects a line holding anything but one record", () => {
-        expect(() => parse_jsonl('{"a":{"id":1},"b":{"id":2}}')).toThrow("one record per line");
+    it("passes over lines that hold no record, and counts them", () => {
+        const broken = [
+            "{",
+            "null",
+            "[]",
+            '{"2026-10-01T00:00":null}',
+            '{"a":{"id":1},"b":{"id":2}}',
+            first.slice(0, 50),
+        ];
+        const { runs, unreadable } = parse_jsonl([first, ...broken, second].join("\n"));
+        expect([runs.length, unreadable]).toEqual([2, broken.length]);
     });
 
     it("reads every fixture file", () => {
-        const runs = Object.values(DATA_FILES).flatMap((text) => parse_jsonl(text));
-        expect(runs.length).toBeGreaterThan(1000);
+        const parsed = Object.values(DATA_FILES).map(parse_jsonl);
+        expect(parsed.flatMap(({ runs }) => runs).length).toBeGreaterThan(1000);
+        expect(parsed.every(({ unreadable }) => unreadable === 0)).toBe(true);
     });
 });
 
@@ -81,13 +97,15 @@ describe("data_files", () => {
             "con/202610.jsonl",
             "dandi/202609.jsonl",
             "dandi/202610.jsonl",
+            "dandi/202610.2.jsonl",
+            "dandi/202610.3.jsonl",
         ]);
     });
 });
 
 describe("latest_records", () => {
     it("keeps each run once, in its most recently updated state", () => {
-        const runs = Object.values(DATA_FILES).flatMap((text) => parse_jsonl(text));
+        const runs = Object.values(DATA_FILES).flatMap((text) => parse_jsonl(text).runs);
         const latest = latest_records(runs);
         expect(latest.length).toBe(runs.length - 1);
         const rerun = latest.filter((run) => run.id === RERUN_ID);
@@ -117,6 +135,7 @@ describe("RunLoader", () => {
     it("does not read a manifest in another format", async () => {
         const loader = new RunLoader(async () => new Response(JSON.stringify({ ...MANIFEST, format: FORMAT + 1 })));
         await expect(loader.manifest()).rejects.toThrow(FormatError);
+        await expect(new RunLoader(async () => new Response("<html>")).manifest()).rejects.toThrow(FormatError);
     });
 
     it("tries the manifest again after a server error", async () => {
@@ -135,7 +154,7 @@ describe("RunLoader", () => {
         const second = await loader.load(paths.slice(0, 1));
         expect(fetcher).toHaveBeenCalledTimes(3);
         expect(first.runs.length).toBeGreaterThan(second.runs.length);
-        expect(await loader.load([])).toEqual({ runs: [], failed: [] });
+        expect(await loader.load([])).toEqual({ runs: [], unreadable: 0, failed: [] });
     });
 
     it("keeps what loaded when a file fails, and fetches that file again next time", async () => {

@@ -117,19 +117,26 @@ export function outcome_badge(outcome: Outcome): string {
     );
 }
 
-/** The page of the repository a run belongs to, taken from the run's own address. */
-export function repository_url(run: WorkflowRun): string {
-    return run.url.replace(/\/actions\/runs\/.*$/, "");
-}
+const RUN_URL = /^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/actions\/runs\/\d+$/;
 
-/** A link to a page on GitHub, or the bare text if the address is not one. */
-export function github_link(href: string, text: string, title?: string): string {
-    const title_attribute = title ? ` title="${escape_html(title)}"` : "";
-    if (!/^https:\/\/github\.com\//.test(href)) return `<span${title_attribute}>${escape_html(text)}</span>`;
+function link(href: string, text: string, title_attribute: string): string {
     return (
         `<a class="table-cell-link" href="${escape_html(href)}" target="_blank" rel="noopener"${title_attribute}>` +
         `${escape_html(text)}</a>`
     );
+}
+
+/** A link to a run on GitHub, or the bare text if its address is not that of one. */
+export function run_link(run: WorkflowRun, text: string, title: string): string {
+    const title_attribute = ` title="${escape_html(title)}"`;
+    if (!RUN_URL.test(run.url)) return `<span${title_attribute}>${escape_html(text)}</span>`;
+    return link(run.url, text, title_attribute);
+}
+
+/** A link to the repository of a run, or only its name if the run is not one on GitHub. */
+export function repository_link(run: WorkflowRun): string {
+    if (!RUN_URL.test(run.url)) return `<span>${escape_html(run.repository)}</span>`;
+    return link(`https://github.com/${run.repository}`, run.repository, "");
 }
 
 /** The headline numbers of the selection, as a row of labeled columns; dashes while they are not known. */

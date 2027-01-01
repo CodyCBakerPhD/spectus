@@ -39,7 +39,7 @@ beforeEach(before_each);
 afterEach(after_each);
 
 const END = new Date(GENERATED_AT);
-const ALL_RUNS = latest_records(Object.values(DATA_FILES).flatMap((text) => parse_jsonl(text)));
+const ALL_RUNS = latest_records(Object.values(DATA_FILES).flatMap((text) => parse_jsonl(text).runs));
 
 /** What the totals should read for the runs of the last `days` days that match `keep`. */
 function expected_totals(days: number, keep: (run: (typeof ALL_RUNS)[number]) => boolean = () => true) {
@@ -544,6 +544,37 @@ describe("source", () => {
         expect(totals()[4]).toEqual(["Repositories", "5"]);
     });
 
+    it("is the usual one where the address leaves it blank", async () => {
+        await load_page({ url: "/?source=" });
+        expect(totals()[4]).toEqual(["Repositories", "5"]);
+    });
+
+    it("leaves nothing of the one before in any table when it has no records", async () => {
+        await load_page({ url: "/?over_time=table&durations=table&timing=table" });
+        change("source", "nobody");
+        await settle();
+        for (const table of ["over_time_table", "status_table", "durations_table", "timing_table"]) {
+            expect(table_rows(table), table).toEqual([["nobody/spectus-data has no records for this page."]]);
+        }
+    });
+
+    it("is kept by the tabs", async () => {
+        await load_page();
+        change("source", "other");
+        await settle();
+        expect(query('.site-tab[data-tab="actions"]').getAttribute("href")).toBe(
+            "?source=other%2Fspectus-data&tab=actions"
+        );
+    });
+
+    it("says how many of its records cannot be read, and shows the others", async () => {
+        const path = "sample-org/202610.jsonl";
+        serve(path, `${DATA_FILES[path]}{"2026-10-17T00:00":null}\n{"2026-10-17T00:00":{"id":"<img>"}}\n`);
+        await load_page();
+        expect(by_id("data_status").textContent).toBe("2 records could not be read, so runs are missing here.");
+        expect(totals()[0]).toEqual(["Runs", format_count(expected_totals(30).runs)]);
+    });
+
     it("says so when it is no repository, has no records, or has them in another format", async () => {
         await load_page({ url: "/?source=../../evil" });
         expect(by_id("data_status").textContent).toBe('"../../evil" is not the name of a GitHub repository.');
@@ -552,6 +583,7 @@ describe("source", () => {
         change("source", "nobody/nothing");
         await settle();
         expect(by_id("grid_plot").textContent).toBe("nobody/nothing has no records for this page.");
+        expect(selector_options()).toEqual([["all", "All repositories"]]);
 
         serve("new/er/refs/heads/viewer/manifest.json", JSON.stringify({ ...MANIFEST, format: 99 }));
         change("source", "new/er");

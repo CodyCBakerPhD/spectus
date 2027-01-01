@@ -40,6 +40,9 @@ jobs:
 
       - name: Build site
         if: github.event.action != 'closed'
+        env:
+          # A repository variable: where the page reads from, if not the owner's `spectus-data`
+          SPECTUS_DATA_REPOSITORY: ${{ vars.SPECTUS_DATA_REPOSITORY }}
         run: npm run build
 
       - name: Upload site
