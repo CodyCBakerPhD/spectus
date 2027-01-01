@@ -141,7 +141,7 @@ jobs:
           username: ${{ secrets.MAIL_USERNAME }}
           password: ${{ secrets.MAIL_PASSWORD }}
           subject: "CI Warning: `spectus` Weekly tests"
-          to: cody.c.baker.phd@gmail.com
+          to: ${{ secrets.MAIL_TO }}
           from: spectus
           body: |
             The weekly test run for the spectus repository has detected warnings or failures.

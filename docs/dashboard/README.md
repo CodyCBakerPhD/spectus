@@ -30,7 +30,7 @@ Optional repository secrets, as for dandi/usage-page:
 
 - `CODECOV_TOKEN`, to report coverage to [Codecov](https://codecov.io);
 - `CHROMATIC_STORYBOOK_PROJECT_TOKEN` and `CHROMATIC_PLAYWRIGHT_PROJECT_TOKEN`, to publish to [Chromatic](https://www.chromatic.com); without them, the upload is skipped;
-- `MAIL_USERNAME` and `MAIL_PASSWORD`, for the emails about failing daily and weekly tests and npm audits.
+- `MAIL_USERNAME`, `MAIL_PASSWORD`, and `MAIL_TO`, for the emails about failing daily and weekly tests and npm audits: the Gmail account they are sent from, its app password, and who receives them.
 
 ## Development
 
@@ -56,5 +56,6 @@ npm run storybook          # the Storybook stories
 Every suite renders the page from the same generated fixture, `tests/fixtures/mock-data.js`.
 The unit tests cover the page's entry module (`src/main.ts`) as well as its helpers: `tests/unit/page-harness.ts` loads the page's markup into jsdom, stands in for Plotly and for the network, and drives the page through its controls.
 
-Playwright is pinned to 1.56.1, whose Chromium is the one preinstalled in Claude Code cloud sessions, so that the screenshot baselines taken there match CI.
-After bumping it, regenerate the baselines with `npm run test:visual -- --update-snapshots`.
+Playwright is pinned to an exact version, since each version brings its own Chromium and the screenshot baselines depend on how that draws.
+It must also support the Ubuntu version GitHub's `ubuntu-latest` runners use.
+If the screenshots change after bumping it, regenerate the baselines with `npm run test:visual -- --update-snapshots`.

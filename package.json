@@ -1,6 +1,6 @@
 {
     "name": "spectus",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "description": "Metaview of cross-org GitHub status for maintenance purposes.",
     "private": true,
     "type": "module",
@@ -33,8 +33,8 @@
     },
     "homepage": "https://github.com/con/spectus#readme",
     "devDependencies": {
-        "@chromatic-com/playwright": "^0.13.4",
-        "@playwright/test": "1.56.1",
+        "@chromatic-com/playwright": "^1.1.3",
+        "@playwright/test": "1.63.0",
         "@storybook/html-vite": "^10.5.3",
         "@types/node": "^26.6.3",
         "@types/plotly.js": "^3.0.10",
