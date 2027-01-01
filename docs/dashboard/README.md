@@ -39,7 +39,8 @@ The page reads its records from the `viewer` branch of a GitHub repository, stra
 Which repository is the `?source=` parameter, or **Source** in the page's settings: its `owner/name`, its address, or only its owner if it is called `spectus-data`.
 Without one, it is the `spectus-data` of the owner of the repository the page was built in, or what its repository variable `SPECTUS_DATA_REPOSITORY` said when it was built.
 
-[spectus-data](https://github.com/CodyCBakerPhD/spectus-data) describes how such a repository is set up, and holds the schemas of its files.
+[spectus-template](https://github.com/CodyCBakerPhD/spectus-template) is what such a repository is made from, and describes how it is set up.
+[spectus-scan](https://github.com/CodyCBakerPhD/spectus-scan) writes its files and holds their schemas.
 It has to be public, since the page reads it without signing in.
 
 The source can be anyone's, so the page reads only records in which every field is what it should be (`src/validation.ts`), and a content security policy keeps it from running any script but its own.
