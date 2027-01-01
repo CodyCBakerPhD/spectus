@@ -154,6 +154,7 @@ describe("page load", () => {
             "security",
             "dependencies",
             "coverage",
+            "notifications",
             "con/sistent",
             "con/figure",
         ]);
