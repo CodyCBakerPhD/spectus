@@ -97,8 +97,12 @@ test.describe("Spectus workflow runs page", () => {
         await page.goto(`${SAMPLE_PAGE}&period=90`);
         await page.locator(".site-tab", { hasText: "actions" }).click();
         await expect(page).toHaveURL(/\?test&sample_data=true&tab=actions$/);
-        await expect(page.locator(".site-tab")).toHaveAttribute("aria-current", "page");
         await waitForPlotsToRender(page);
+
+        await page.locator(".site-tab", { hasText: "con/figure" }).click();
+        await expect(page).toHaveTitle("con/spectus · con/figure");
+        await expect(page.locator('.site-tab[aria-current="page"]')).toHaveText("con/figure");
+        await expect(page.locator("#totals")).toBeHidden();
     });
 
     test("the timing plot describes the slot under the pointer", async ({ page }) => {

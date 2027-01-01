@@ -125,6 +125,8 @@ let missing_data: string | null = null;
 /** The runs of the current selection and period, before the event filter; null until loaded. */
 let selection_runs: WorkflowRun[] | null = null;
 let load_generation = 0;
+/** The open tab; everything here but the header belongs to the one called "actions". */
+let tab = "actions";
 
 // ── Theme ────────────────────────────────────────────────────────────────────
 
@@ -324,7 +326,6 @@ function bind_radios(name: string, key: keyof State, reload = false) {
 }
 
 function bind_controls() {
-    document.getElementById("theme_toggle_btn")?.addEventListener("click", toggle_theme);
     setup_settings_panel("settings_btn", "settings_panel");
 
     const repository = document.getElementById("repository_selector") as HTMLSelectElement | null;
@@ -476,6 +477,7 @@ function empty_message(): string {
 }
 
 function render_plots() {
+    if (tab !== "actions") return;
     const runs = visible_runs();
     const current = manifest;
     const message = empty_message();
@@ -764,7 +766,7 @@ document.addEventListener("DOMContentLoaded", () => {
     link_repository();
     const version = document.getElementById("site_version");
     if (version) version.textContent = `v${__APP_VERSION__}+${__GIT_HASH__}`;
-    open_tab(window.location.search);
+    tab = open_tab(window.location.search);
     sync_from_url();
     window.requestAnimationFrame(() => document.documentElement.classList.remove("preload"));
 
@@ -779,6 +781,8 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 window.addEventListener("load", () => {
+    document.getElementById("theme_toggle_btn")?.addEventListener("click", toggle_theme);
+    if (tab !== "actions") return;
     bind_controls();
     render_all();
     const loaded = loader

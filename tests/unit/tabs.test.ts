@@ -24,10 +24,15 @@ describe("open_tab", () => {
         ["?tab=figure", "figure"],
         ["?tab=nothing", "actions"],
     ])("opens the tab named by %j", (search, expected) => {
-        open_tab(search);
+        expect(open_tab(search)).toBe(expected);
         expect(visible()).toEqual([expected]);
         const current = links().filter((link) => link.getAttribute("aria-current") === "page");
         expect(current.map((link) => link.dataset.tab)).toEqual([expected]);
+    });
+
+    it("titles the page after the tab", () => {
+        open_tab("?tab=figure");
+        expect(document.title).toBe("con/spectus · con/figure");
     });
 
     it("links each tab without the settings of the one it is left from", () => {

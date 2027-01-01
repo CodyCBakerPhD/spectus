@@ -5,6 +5,7 @@ Its layout and test setup follow [dandi/usage-page](https://github.com/dandi/usa
 
 The page is divided into tabs, in the style of [dandi-compute-page](https://github.com/dandi-compute/dandi-compute-page), opened with `?tab=`.
 A tab is a link in the header and the element with the same `data-tab` below it, both in `src/index.html`.
+Only `actions` has anything on it so far.
 
 ## The `actions` tab
 

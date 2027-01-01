@@ -97,8 +97,8 @@ body {
     color: var(--color-accent-hover);
 }
 
-/* The organization, set back from the name it qualifies. */
-.site-brand-owner {
+/* The "con/" of a name, set back from what it qualifies. */
+.owner-prefix {
     color: rgba(255, 255, 255, 0.6);
     font-weight: 300;
 }
@@ -146,6 +146,11 @@ body {
     color: #fff;
     background: rgba(var(--color-accent-rgb), 0.3);
     box-shadow: inset 0 0 0 1px rgba(var(--color-accent-rgb), 0.8);
+}
+
+.site-tab .owner-prefix {
+    color: inherit;
+    opacity: 0.75;
 }
 
 .site-tab:focus-visible {
@@ -434,6 +439,15 @@ input[type="number"]:focus {
 #durations_plot,
 #timing_plot {
     min-height: 220px;
+}
+
+/* A tab that has nothing to show yet. */
+.tab-placeholder {
+    min-height: 50vh;
+    align-content: center;
+    text-align: center;
+    color: var(--color-text-secondary);
+    font-weight: 300;
 }
 
 /* A plot that has nothing to show holds its message instead of a drawing. */
@@ -999,6 +1013,28 @@ input[type="number"]:focus {
 }
 
 @media (max-width: 700px) {
+    /* The tabs take a row of their own, under the rest of the header. */
+    .site-header {
+        flex-wrap: wrap;
+        height: auto;
+        padding: 8px 10px;
+        row-gap: 8px;
+    }
+
+    .site-tabs {
+        order: 1;
+        flex-basis: 100%;
+    }
+
+    .site-tab {
+        flex: 1;
+        text-align: center;
+    }
+
+    .PlotViewControls {
+        scroll-margin-top: 92px;
+    }
+
     /* Reclaim the page gutters for the controls, which are the widest thing
        on the page once the plots have been sized against the viewport.  Set
        as longhands so as to leave the right-hand padding reserved above for

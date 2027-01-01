@@ -147,6 +147,17 @@ describe("page load", () => {
         expect(query(".site-brand").textContent!.trim()).toBe("con/spectus");
     });
 
+    it("loads nothing on another tab, whose theme can be toggled all the same", async () => {
+        await load_page({ url: "/?tab=security" });
+        expect(fetched_urls()).toEqual([]);
+        expect(plotly.newPlot).not.toHaveBeenCalled();
+        const shown = Array.from(document.querySelectorAll<HTMLElement>(".page-content")).filter((tab) => !tab.hidden);
+        expect(shown.map((tab) => tab.textContent)).toEqual(["Nothing here yet."]);
+        by_id("theme_toggle_btn").click();
+        expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+        expect(plotly.newPlot).not.toHaveBeenCalled();
+    });
+
     it("says how recent the records are", async () => {
         await load_page();
         const latest = ALL_RUNS.map((run) => run.updated_at)

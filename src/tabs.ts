@@ -6,8 +6,8 @@
 /** Parameters that hold on every tab; the others belong to the tab they were set on. */
 const KEPT_PARAMETERS = ["test", "sample_data"];
 
-/** Opens the tab the address names, or the first one, and marks its link. */
-export function open_tab(search: string): void {
+/** Opens the tab the address names, or the first one, marks its link, and returns its name. */
+export function open_tab(search: string): string {
     const parameters = new URLSearchParams(search);
     const links = Array.from(document.querySelectorAll<HTMLAnchorElement>(".site-tab"));
     const names = links.map((link) => link.dataset.tab!);
@@ -26,4 +26,7 @@ export function open_tab(search: string): void {
     document.querySelectorAll<HTMLElement>("[data-tab]:not(.site-tab)").forEach((panel) => {
         panel.hidden = panel.dataset.tab !== current;
     });
+    const label = links[names.indexOf(current)].textContent!.trim();
+    document.title = `con/spectus · ${label}`;
+    return current;
 }
