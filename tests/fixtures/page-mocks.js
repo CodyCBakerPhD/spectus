@@ -1,5 +1,5 @@
 import { expect } from "@playwright/test";
-import { DATA_FILES, MANIFEST } from "../../src/sample-data.ts";
+import { sample_response } from "../../src/sample-data.ts";
 
 // This module is shared by every Playwright suite: the integration, Chromatic, and screenshot-comparison runs.
 
@@ -9,23 +9,23 @@ import { DATA_FILES, MANIFEST } from "../../src/sample-data.ts";
  */
 export const SAMPLE_PAGE = "/?test&sample_data=true";
 
-/** A moment shortly after the sample data claims to have been bundled, for a page opened without the link above. */
+/** A moment shortly after the sample data claims to have been scanned, for a page opened without the link above. */
 export const MOCK_NOW = new Date("2026-10-17T12:30:00Z");
 
 /**
- * Answers every request for the bundled data with the sample records, for the tests of how the page reads it over the
- * network.  Everything else opens SAMPLE_PAGE.  Must be called before page.goto().
+ * Answers every request for records with the sample ones, whichever repository they are asked of, for the tests of how
+ * the page reads them over the network.  Everything else opens SAMPLE_PAGE.  Must be called before page.goto().
  */
 export async function setupDataMocks(page) {
-    await page.route("**/data/manifest.json", (route) =>
-        route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(MANIFEST) })
-    );
-    await page.route("**/data/**/*.jsonl", (route) => {
-        const path = new URL(route.request().url()).pathname.replace(/^.*?\/data\//, "");
-        const body = DATA_FILES[path];
-        return body === undefined
-            ? route.fulfill({ status: 404, body: "" })
-            : route.fulfill({ status: 200, contentType: "text/plain", body });
+    await page.route("https://raw.githubusercontent.com/**", async (route) => {
+        const path = new URL(route.request().url()).pathname.replace(/^\/[^/]+\/[^/]+\/refs\/heads\/viewer\//, "");
+        const response = sample_response(path);
+        await route.fulfill({
+            status: response.status,
+            headers: { "access-control-allow-origin": "*" },
+            contentType: "text/plain",
+            body: await response.text(),
+        });
     });
 }
 

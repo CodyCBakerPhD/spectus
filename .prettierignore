@@ -7,11 +7,8 @@
 
 # Generated
 package-lock.json
-schemas/*.schema.json
 coverage/
 dist/
 storybook-static/
 playwright-report*/
 test-results/
-data-branch/
-.spectus-cache/

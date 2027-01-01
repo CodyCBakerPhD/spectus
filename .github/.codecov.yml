@@ -32,8 +32,3 @@ flags:
         paths:
             - src/
         carryforward: false
-    # The workflow run scan
-    python:
-        paths:
-            - spectus/
-        carryforward: false

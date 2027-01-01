@@ -1,13 +1,13 @@
 /**
- * Loading the workflow run records the site is built with.
+ * Loading the workflow run records the page shows.
  *
- * The deploy joins the records of the `data` branch into one `data/{owner}/{YYYYMM}.jsonl` per owner and month beside
- * the page, and adds `data/manifest.json`, which lists the months each repository has records for (see
- * src/scripts/build-data.mjs).  Each line of a file is an object whose only key is the minute the run was created and
- * whose value is the record, as described by schemas/workflow_run.yaml.
+ * They come from the `viewer` branch of a repository like https://github.com/CodyCBakerPhD/spectus-data (see source.ts):
+ * one `{owner}/{YYYYMM}.jsonl` per owner and month, and a `manifest.json` that lists the months each repository has
+ * records for.  Each line of a file is an object whose only key is the minute the run was created and whose value is the
+ * record.  The schemas of both are in that repository.
  */
 
-/** One workflow run, as recorded on the `data` branch. */
+/** One workflow run, as recorded by the scan. */
 export interface WorkflowRun {
     id: number;
     repository: string;
@@ -39,16 +39,29 @@ export interface WorkflowRun {
 }
 
 export interface Manifest {
-    /** When the data was bundled into the site, which is where the page's time window ends. */
+    /** Which version of this format the files are in. */
+    format: number;
+    /** When the files were made, which is right after a scan, and where the page's time window ends. */
     generated_at: string;
-    /** When the newest record was last updated; null if there is none. */
-    latest_run_at: string | null;
     /** The months (`YYYYMM`) each repository (`owner/name`) has records for. */
     repositories: Record<string, string[]>;
 }
 
-/** Where the bundled data is served, relative to the page. */
-export const DATA_URL = "./data";
+/** The version of the format this page reads. */
+export const FORMAT = 1;
+
+/** A file the server answered about without sending it. */
+export class ResponseError extends Error {
+    constructor(
+        path: string,
+        readonly status: number
+    ) {
+        super(`Failed to load ${path} (${status})`);
+    }
+}
+
+/** A manifest in a format other than the one this page reads. */
+export class FormatError extends Error {}
 
 /** Reads the records out of the text of a `.jsonl` file, skipping blank lines. */
 export function parse_jsonl(text: string): WorkflowRun[] {
@@ -114,7 +127,8 @@ export function latest_records(runs: WorkflowRun[]): WorkflowRun[] {
     return Array.from(latest.values());
 }
 
-type Fetcher = (url: string) => Promise<Response>;
+/** Requests a file by its path on the `viewer` branch. */
+export type Fetcher = (path: string) => Promise<Response>;
 
 export interface LoadedRuns {
     /** The records of the files that loaded, in no particular order. */
@@ -129,16 +143,17 @@ export class RunLoader {
     private readonly loaded = new Set<string>();
 
     constructor(
-        private readonly fetcher: Fetcher = (url) => fetch(url),
-        private readonly base_url: string = DATA_URL,
+        private readonly fetcher: Fetcher,
         private readonly concurrency = 6,
         /** How long to wait, in milliseconds, before each new attempt at a file the server or network failed on. */
         private readonly retry_delays = [500, 2000]
     ) {}
 
-    /** The manifest of the bundled data. */
+    /** The manifest, which says what there is to load. */
     async manifest(): Promise<Manifest> {
-        return JSON.parse(await this.fetch_text("manifest.json")) as Manifest;
+        const manifest = JSON.parse(await this.fetch_text("manifest.json")) as Manifest;
+        if (manifest.format !== FORMAT) throw new FormatError(`Expected format ${FORMAT}, got ${manifest.format}`);
+        return manifest;
     }
 
     /** Whether all of the given data files have already been loaded. */
@@ -184,9 +199,9 @@ export class RunLoader {
             let error: unknown;
             let may_pass = true;
             try {
-                const response = await this.fetcher(`${this.base_url}/${path}`);
+                const response = await this.fetcher(path);
                 if (response.ok) return await response.text();
-                error = new Error(`Failed to load ${path} (${response.status})`);
+                error = new ResponseError(path, response.status);
                 may_pass = response.status >= 500 || response.status === 429;
             } catch (network_error) {
                 error = network_error;

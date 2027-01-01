@@ -9,7 +9,7 @@
 
 /** What a `?test&...` URL asks the page to fake. */
 export interface TestInjection {
-    /** Draw the page from the made-up records of sample-data.ts instead of the bundled ones. */
+    /** Draw the page from the made-up records of sample-data.ts instead of those of a repository. */
     sample_data: boolean;
 }
 

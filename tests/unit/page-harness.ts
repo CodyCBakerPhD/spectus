@@ -12,6 +12,7 @@ import { expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { DATA_FILES, MANIFEST } from "../../src/sample-data.js";
+import { source_url } from "../../src/source.js";
 
 // ── Plotly stub ──────────────────────────────────────────────────────────────
 
@@ -72,12 +73,17 @@ type Route = [matches: (url: string) => boolean, respond: Responder];
 export const ok = (body: string): Response => new Response(body, { status: 200, statusText: "OK" });
 export const not_found = (): Response => new Response("", { status: 404, statusText: "Not Found" });
 
-const data_path = (url: string): string => url.slice("./data/".length);
+/** The repository the page reads from unless it is told otherwise. */
+export const SOURCE = "con/spectus-data";
+
+/** The path of a file within the source it is requested from, by default the usual one. */
+export const data_path = (url: string, source = SOURCE): string => url.slice(`${source_url(source)}/`.length);
+const is_from_source = (url: string) => url.startsWith(`${source_url(SOURCE)}/`);
 
 function default_routes(): Route[] {
     return [
-        [(url) => url === "./data/manifest.json", () => ok(JSON.stringify(MANIFEST))],
-        [(url) => url.startsWith("./data/") && data_path(url) in DATA_FILES, (url) => ok(DATA_FILES[data_path(url)])],
+        [(url) => is_from_source(url) && data_path(url) === "manifest.json", () => ok(JSON.stringify(MANIFEST))],
+        [(url) => is_from_source(url) && data_path(url) in DATA_FILES, (url) => ok(DATA_FILES[data_path(url)])],
     ];
 }
 
@@ -225,6 +231,7 @@ export function install_environment(): void {
         __APP_VERSION__: "1.2.3",
         __GIT_HASH__: "abcdef12",
         __REPOSITORY__: "con/spectus",
+        __DATA_REPOSITORY__: SOURCE,
     });
 }
 

@@ -4,4 +4,4 @@
 
 #### 🚀 Enhancement
 
-- Added an hourly scan that records the finished GitHub Actions runs of the repositories listed on the `config` branch to the `data` branch, with LinkML schemas for both, and a GitHub Pages dashboard of those runs. ([#2](https://github.com/CodyCBakerPhD/spectus/pull/2))
+- Added a GitHub Pages dashboard of GitHub Actions runs, read from a repository that records them, such as [spectus-data](https://github.com/CodyCBakerPhD/spectus-data), which `?source=` chooses. ([#2](https://github.com/CodyCBakerPhD/spectus/pull/2))

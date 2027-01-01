@@ -38,11 +38,6 @@ jobs:
         if: github.event.action != 'closed'
         run: npm ci
 
-      # The records the site is drawn from
-      - name: Checkout data
-        if: github.event.action != 'closed'
-        uses: ./.github/actions/checkout-data
-
       - name: Build site
         if: github.event.action != 'closed'
         run: npm run build

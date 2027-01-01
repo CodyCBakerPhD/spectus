@@ -1,14 +1,13 @@
 name: Refresh pages
 
-# Builds the site with the records of the `data` branch bundled into it, and
-# publishes it to `gh-pages`: on every push to `main`, and after every scan that
-# pushed records (see scan-workflow-runs.yml).
+# Builds the site and publishes it to `gh-pages` on every push to `main`. The
+# records it shows are not part of it: the page reads them from the repository
+# that holds them.
 
 on:
   push:
     branches:
       - main
-  workflow_call:
   workflow_dispatch:
 
 jobs:
@@ -16,20 +15,14 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    # A deploy waits for the one before it rather than racing it to `gh-pages`;
-    # set on the job, since a workflow-level group is not applied when this
-    # workflow is called by another.
+    # A deploy waits for the one before it rather than racing it to `gh-pages`.
     concurrency:
       group: refresh-pages
       cancel-in-progress: false
 
     steps:
-      # `main` as it is now: a scan that calls this workflow started a while ago,
-      # and the commit it started from may no longer be the newest
       - name: Checkout code
         uses: actions/checkout@v7
-        with:
-          ref: main
 
       - name: Setup Node.js
         uses: actions/setup-node@v7
@@ -39,10 +32,6 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
-
-      # The records the site is drawn from
-      - name: Checkout data
-        uses: ./.github/actions/checkout-data
 
       - name: Build site
         run: npm run build

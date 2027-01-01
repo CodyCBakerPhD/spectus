@@ -4,7 +4,16 @@
  */
 
 import Plotly from "plotly.js-dist-min";
-import { data_files, latest_records, months_between, RunLoader, select_repositories, type Manifest } from "./data.js";
+import {
+    data_files,
+    FormatError,
+    latest_records,
+    type Manifest,
+    months_between,
+    ResponseError,
+    RunLoader,
+    select_repositories,
+} from "./data.js";
 import {
     escape_html,
     format_average,
@@ -51,12 +60,14 @@ import {
 } from "./tables.js";
 import type { WorkflowRun } from "./data.js";
 import { type Lanes, run_timing, type Span, workflow_timings, type WorkflowTiming } from "./timing.js";
+import { parse_source, source_url } from "./source.js";
 import { open_tab } from "./tabs.js";
 import { read_test_injection } from "./test-injection.js";
 
 declare const __APP_VERSION__: string;
 declare const __GIT_HASH__: string;
 declare const __REPOSITORY__: string;
+declare const __DATA_REPOSITORY__: string;
 
 const DAY_MS = 86400000;
 const PERIODS = ["7", "30", "90", "365"];
@@ -69,6 +80,8 @@ const SPAN_CHOICES: Span[] = ["hour", "day", "week"];
 // ── State ────────────────────────────────────────────────────────────────────
 
 interface State {
+    /** The repository the records come from, as `owner/name`, or whatever else the address says. */
+    source: string;
     repository: string;
     period: string;
     event: string;
@@ -84,6 +97,7 @@ interface State {
 }
 
 const DEFAULTS: State = {
+    source: __DATA_REPOSITORY__,
     repository: "all",
     period: "30",
     event: "all",
@@ -100,6 +114,7 @@ const DEFAULTS: State = {
 
 /** Each setting's URL parameter; a setting left at its default is kept out of the URL. */
 const URL_PARAMS: Record<keyof State, string> = {
+    source: "source",
     repository: "repo",
     period: "period",
     event: "event",
@@ -117,9 +132,9 @@ const URL_PARAMS: Record<keyof State, string> = {
 const state: State = { ...DEFAULTS };
 /** Null unless the page was opened through a `?test&...` link. */
 const injection = read_test_injection(window.location.search);
-const loader = new RunLoader(
-    injection?.sample_data ? async (url) => (await import("./sample-data.js")).sample_response(url) : undefined
-);
+let loader = open_source(state.source);
+/** The source that the loader, and with it the manifest, is for. */
+let loader_source = state.source;
 let manifest: Manifest | null = null;
 /** Why there is nothing to show, if something failed to load. */
 let load_error: string | null = null;
@@ -130,6 +145,14 @@ let selection_runs: WorkflowRun[] | null = null;
 /** Every run in the period of the organizations in the selection, whichever of their repositories are selected. */
 let organization_runs: WorkflowRun[] = [];
 let load_generation = 0;
+
+/** A loader of what a source holds, or of the sample records. */
+function open_source(source: string): RunLoader {
+    if (injection?.sample_data) {
+        return new RunLoader(async (path) => (await import("./sample-data.js")).sample_response(path));
+    }
+    return new RunLoader((path) => fetch(`${source_url(source)}/${path}`));
+}
 
 // ── Theme ────────────────────────────────────────────────────────────────────
 
@@ -214,6 +237,8 @@ function parse_param<K extends keyof State>(key: K, value: string | null): State
         span: SPAN_CHOICES,
     };
     if (key === "log_scale") return (value === "true") as State[K];
+    // One that names no repository is kept as it is, to say so rather than show the records of another
+    if (key === "source") return (parse_source(value) ?? value) as State[K];
     if (allowed[key] && !allowed[key]!.includes(value)) return null;
     return value as State[K];
 }
@@ -247,6 +272,10 @@ function sync_controls() {
     if (log_scale) log_scale.checked = state.log_scale;
     ensure_option("repository_selector", state.repository, state.repository);
     ensure_option("event_filter", state.event, state.event);
+    const source = document.getElementById("source") as HTMLInputElement | null;
+    if (source) source.value = state.source;
+    const data_link = document.getElementById("data_link") as HTMLAnchorElement | null;
+    if (data_link) data_link.href = `https://github.com/${parse_source(state.source) ?? DEFAULTS.source}`;
     apply_view_visibility();
 }
 
@@ -333,6 +362,14 @@ function bind_controls() {
 
     const repository = document.getElementById("repository_selector") as HTMLSelectElement | null;
     repository?.addEventListener("change", () => on_change("repository", repository.value, true));
+    const source = document.getElementById("source") as HTMLInputElement | null;
+    source?.addEventListener("change", () => {
+        // What was selected is among the records of the source before
+        state.repository = DEFAULTS.repository;
+        state.event = DEFAULTS.event;
+        on_change("source", source.value.trim() ? parse_param("source", source.value)! : DEFAULTS.source, true);
+        sync_controls();
+    });
     const event_filter = document.getElementById("event_filter") as HTMLSelectElement | null;
     event_filter?.addEventListener("change", () => on_change("event", event_filter.value, false));
     const log_scale = document.getElementById("log_scale") as HTMLInputElement | null;
@@ -350,11 +387,11 @@ function bind_controls() {
 
     // Back and forward restore the settings of the entry they land on
     window.addEventListener("popstate", () => {
-        const previous_repository = state.repository;
-        const previous_period = state.period;
+        const { source, repository, period } = state;
         sync_from_url();
-        if (state.repository !== previous_repository || state.period !== previous_period) void load_and_render();
-        else render_all();
+        if (state.source !== source || state.repository !== repository || state.period !== period) {
+            void load_and_render();
+        } else render_all();
     });
 
     let resize_timer: ReturnType<typeof setTimeout> | undefined;
@@ -406,22 +443,39 @@ function set_status(text: string) {
     if (element) element.textContent = text;
 }
 
+/** What to say when the manifest of the source cannot be loaded. */
+function describe_failure(error: unknown): string {
+    if (error instanceof ResponseError && error.status === 404) return `${state.source} has no records for this page.`;
+    if (error instanceof FormatError) return `The records of ${state.source} are in a format this page does not read.`;
+    return `Failed to load the records of ${state.source}.`;
+}
+
 /** Loads the runs of the selected repositories and period, then draws everything; a newer load supersedes it. */
 async function load_and_render(): Promise<void> {
     const generation = ++load_generation;
+    if (loader_source !== state.source) {
+        loader = open_source(state.source);
+        loader_source = state.source;
+        manifest = null;
+    }
     if (!manifest) {
-        load_error = null;
+        selection_runs = null;
+        missing_data = null;
+        load_error = parse_source(state.source) ? null : `"${state.source}" is not the name of a GitHub repository.`;
         render_all();
+        if (load_error) return;
+        let loaded: Manifest;
         try {
-            manifest = await loader.manifest();
+            loaded = await loader.manifest();
         } catch (error) {
             if (generation !== load_generation) return;
             console.error(error);
-            load_error = "Failed to load the data.";
+            load_error = describe_failure(error);
             return render_all();
         }
-        populate_repositories(manifest);
         if (generation !== load_generation) return;
+        manifest = loaded;
+        populate_repositories(manifest);
     }
     const { start, end } = window_of(manifest);
     const repositories = select_repositories(manifest, state.repository);
@@ -741,9 +795,8 @@ function status_text(): string {
     if (missing_data) return missing_data;
     if (manifest && injection?.sample_data)
         return `Sample data as of ${format_timestamp(new Date(manifest.generated_at))}. None of these runs are real.`;
-    if (!manifest?.latest_run_at) return "";
-    const latest = new Date(manifest.latest_run_at);
-    return `Runs recorded up to ${format_timestamp(latest)} (${format_relative(latest, new Date())})`;
+    if (!manifest) return "";
+    return `Records of ${state.source}, last scanned ${format_relative(new Date(manifest.generated_at), new Date())}`;
 }
 
 function render_all() {
@@ -760,8 +813,6 @@ function link_repository() {
     const repository = __REPOSITORY__;
     const source = document.getElementById("source_link") as HTMLAnchorElement | null;
     if (source) source.href = `https://github.com/${repository}`;
-    const data = document.getElementById("data_link") as HTMLAnchorElement | null;
-    if (data) data.href = `https://github.com/${repository}/tree/data`;
 }
 
 /**

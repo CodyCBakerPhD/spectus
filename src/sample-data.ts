@@ -9,9 +9,9 @@
  * fixed seed, so they are the same on every load.
  */
 
-import { DATA_URL, type Manifest, type WorkflowRun } from "./data.js";
+import { FORMAT, type Manifest, type WorkflowRun } from "./data.js";
 
-/** When the sample data claims to have been bundled, which is where the page's time window ends. */
+/** When the sample data claims to have been scanned, which is where the page's time window ends. */
 export const GENERATED_AT = "2026-10-17T12:00:00Z";
 
 const DAY_MS = 86400000;
@@ -258,13 +258,13 @@ function build_files(): Record<string, string> {
     return files;
 }
 
-/** The text of each data file, by its path under `data/`. */
+/** The text of each data file, by its path. */
 export const DATA_FILES = build_files();
 
-/** The manifest the deploy would write for these files. */
+/** The manifest a scan would publish for these files. */
 export const MANIFEST: Manifest = {
     generated_at: GENERATED_AT,
-    latest_run_at: RECORDS.map((run) => run.updated_at).reduce((a, b) => (a > b ? a : b)),
+    format: FORMAT,
     repositories: Object.fromEntries(
         [...new Set(RECORDS.map((run) => run.repository))]
             .sort()
@@ -275,9 +275,8 @@ export const MANIFEST: Manifest = {
     ),
 };
 
-/** Answers a request for the bundled data the way the deployed site would, from the sample records. */
-export function sample_response(url: string): Response {
-    const path = url.slice(`${DATA_URL}/`.length);
+/** Answers a request for a file of the `viewer` branch the way GitHub would, from the sample records. */
+export function sample_response(path: string): Response {
     if (path === "manifest.json") return new Response(JSON.stringify(MANIFEST));
     return path in DATA_FILES ? new Response(DATA_FILES[path]) : new Response("", { status: 404 });
 }

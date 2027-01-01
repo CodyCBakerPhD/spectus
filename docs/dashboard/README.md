@@ -35,16 +35,21 @@ A run is triggered late by the time from when it was due to when GitHub created 
 
 ## Data
 
-The deploy checks out the `data` branch and joins its records into one file per owner and month, beside a `data/manifest.json` listing the months each repository has records for (see `src/scripts/build-data.mjs`).
-The page's time window ends when the data was bundled, and the line under the totals says how recent the newest record is.
-Each run is counted once, in its latest recorded state.
+The page reads its records from the `viewer` branch of a GitHub repository, straight from GitHub, so it shows new ones without being rebuilt (GitHub may serve a file for some five minutes after it has changed).
+Which repository is the `?source=` parameter, or **Source** in the page's settings: its `owner/name`, its address, or only its owner if it is called `spectus-data`.
+Without one, it is the `spectus-data` of the owner of the repository the page was built in, or `$SPECTUS_DATA_REPOSITORY` if that was set for the build.
 
-The site is redeployed on every push to `main`, and after every scan that pushed records.
+[spectus-data](https://github.com/CodyCBakerPhD/spectus-data) describes how such a repository is set up, and holds the schemas of its files.
+It has to be public, since the page reads it without signing in.
+
+The page's time window ends at the last scan, and the line under the totals says when that was.
+Each run is counted once, in its latest recorded state.
 
 ## Setup
 
 In the repository's Settings > Pages, set the source to **Deploy from a branch**, with the branch `gh-pages` and the folder `/ (root)`.
 The first deploy creates the branch.
+The site is redeployed on every push to `main`.
 
 Optional repository secrets, as for dandi/usage-page:
 
@@ -68,11 +73,10 @@ The parameters stay in the URL as settings change, and combine with them: `?test
 
 ```bash
 npm install
-git worktree add data-branch data  # optional: records to look at
 npm run dev
 ```
 
-`npm run dev` serves the records of `data-branch/` (or of `$SPECTUS_DATA_DIR`) at `./data/`, as the deploy bundles them.
+Open it with `?test&sample_data=true` to look at made-up records, or as it is for the real ones.
 
 ### Tests
 

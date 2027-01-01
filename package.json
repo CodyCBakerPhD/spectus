@@ -1,12 +1,12 @@
 {
     "name": "spectus",
-    "version": "0.2.7",
+    "version": "0.3.0",
     "description": "Metaview of cross-org GitHub status for maintenance purposes.",
     "private": true,
     "type": "module",
     "scripts": {
         "dev": "vite --config configs/vite.config.js",
-        "build": "vite build --config configs/vite.config.js && node src/scripts/build-data.mjs",
+        "build": "vite build --config configs/vite.config.js",
         "preview": "vite preview --config configs/vite.config.js",
         "format": "prettier --config configs/prettier.config.cjs --write .",
         "format:check": "prettier --config configs/prettier.config.cjs --check .",

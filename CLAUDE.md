@@ -6,5 +6,5 @@
 - Keep changelog entries concise: one sentence each, two at the very most. Say what changed and, where it is not obvious, why; leave implementation details, reasoning, and exhaustive lists of options or labels to the PR description
 - PR titles should be human-readable and in the past tense; they should NOT use conventional commit style
 - Use American English spelling everywhere (code, comments, UI text, changelog entries, and PR descriptions): "normalize" not "normalise", "color" not "colour", "behavior" not "behaviour"
-- After changing a LinkML schema under `schemas/`, regenerate its JSON Schema export with `python scripts/generate_json_schemas.py`
 - After a change to the plots that is meant, regenerate the screenshot baselines with `npm run test:visual -- --update-snapshots`
+- The page reads the files that [spectus-data](https://github.com/CodyCBakerPhD/spectus-data) publishes, described by the schemas there; keep `src/data.ts` in step with them

@@ -141,21 +141,37 @@ test.describe("Spectus workflow runs page", () => {
         await expect(html).toHaveAttribute("data-theme", initialTheme);
     });
 
-    test("without the link, the page reads the data bundled with the site", async ({ page }) => {
+    test("without the link, the page reads the repository it is pointed to", async ({ page }) => {
+        const requested = new Set();
+        page.on("request", (request) => {
+            const match = request.url().match(/raw\.githubusercontent\.com\/([^/]+\/[^/]+)/);
+            if (match) requested.add(match[1]);
+        });
         await setupDataMocks(page);
         await fixClock(page);
-        await page.goto("/");
+        await page.goto("/?source=dandi");
         await waitForPlotsToRender(page);
         await expect(page.locator("#status_table tbody tr")).toHaveCount(9);
         await expect(page.locator("#data_status")).toHaveText(
-            /^Runs recorded up to 2026-10-17 \d\d:\d\d UTC \(.+ ago\)$/
+            "Records of dandi/spectus-data, last scanned 30 minutes ago"
         );
+
+        await page.locator("#settings_btn").click();
+        await page.locator("#source").fill("someone/records");
+        await page.locator("#source").press("Enter");
+        await expect(page.locator("#data_status")).toHaveText(
+            "Records of someone/records, last scanned 30 minutes ago"
+        );
+        await expect(page).toHaveURL(/\?source=someone%2Frecords$/);
+        expect([...requested]).toEqual(["dandi/spectus-data", "someone/records"]);
     });
 
-    test("the page says so when the data fails to load", async ({ page }) => {
-        await page.route("**/data/manifest.json", (route) => route.fulfill({ status: 500, body: "" }));
-        await page.goto("/");
-        await expect(page.locator("#data_status")).toHaveText("Failed to load the data.");
-        await expect(page.locator("#over_time_plot")).toHaveText("Failed to load the data.");
+    test("the page says so when there are no records", async ({ page }) => {
+        await page.route("https://raw.githubusercontent.com/**", (route) =>
+            route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "" })
+        );
+        await page.goto("/?source=someone");
+        await expect(page.locator("#data_status")).toHaveText("someone/spectus-data has no records for this page.");
+        await expect(page.locator("#over_time_plot")).toHaveText("someone/spectus-data has no records for this page.");
     });
 });

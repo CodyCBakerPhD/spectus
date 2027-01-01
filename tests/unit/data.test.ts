@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import {
     data_files,
+    FORMAT,
+    FormatError,
     latest_records,
     type Manifest,
     months_between,
@@ -9,11 +11,11 @@ import {
     select_repositories,
     type WorkflowRun,
 } from "../../src/data.js";
-import { DATA_FILES, MANIFEST, RERUN_ID } from "../../src/sample-data.js";
+import { DATA_FILES, MANIFEST, RERUN_ID, sample_response } from "../../src/sample-data.js";
 
 const manifest: Manifest = {
+    format: FORMAT,
     generated_at: "2026-10-17T12:00:00Z",
-    latest_run_at: "2026-10-17T11:00:00Z",
     repositories: {
         "dandi/dandi-cli": ["202609", "202610"],
         "con/spectus": ["202608", "202610"],
@@ -101,30 +103,31 @@ describe("latest_records", () => {
 });
 
 describe("RunLoader", () => {
-    const respond = (url: string): Promise<Response> => {
-        if (url === "./data/manifest.json") return Promise.resolve(new Response(JSON.stringify(MANIFEST)));
-        const text = DATA_FILES[url.slice("./data/".length)];
-        return Promise.resolve(text ? new Response(text) : new Response("", { status: 404 }));
-    };
+    const respond = (path: string): Promise<Response> => Promise.resolve(sample_response(path));
 
     it("loads the manifest", async () => {
         expect(await new RunLoader(respond).manifest()).toEqual(MANIFEST);
     });
 
     it("reports a manifest that failed to load", async () => {
-        const loader = new RunLoader(async () => new Response("", { status: 500 }), "./data", 6, []);
+        const loader = new RunLoader(async () => new Response("", { status: 500 }), 6, []);
         await expect(loader.manifest()).rejects.toThrow("(500)");
+    });
+
+    it("does not read a manifest in another format", async () => {
+        const loader = new RunLoader(async () => new Response(JSON.stringify({ ...MANIFEST, format: FORMAT + 1 })));
+        await expect(loader.manifest()).rejects.toThrow(FormatError);
     });
 
     it("tries the manifest again after a server error", async () => {
         const fetcher = vi.fn(respond).mockImplementationOnce(async () => new Response("", { status: 503 }));
-        expect(await new RunLoader(fetcher, "./data", 6, [0]).manifest()).toEqual(MANIFEST);
+        expect(await new RunLoader(fetcher, 6, [0]).manifest()).toEqual(MANIFEST);
         expect(fetcher).toHaveBeenCalledTimes(2);
     });
 
     it("loads each file once, however often it is asked for", async () => {
         const fetcher = vi.fn(respond);
-        const loader = new RunLoader(fetcher, "./data", 2);
+        const loader = new RunLoader(fetcher, 2);
         const paths = ["sample-lab/202609.jsonl", "sample-lab/202610.jsonl", "sample-org/202610.jsonl"];
         expect(loader.has(paths)).toBe(false);
         const first = await loader.load(paths);
@@ -138,8 +141,8 @@ describe("RunLoader", () => {
     it("keeps what loaded when a file fails, and fetches that file again next time", async () => {
         const errors = vi.spyOn(console, "error").mockImplementation(() => {});
         let fail = true;
-        const fetcher = vi.fn(async (url: string) =>
-            fail && url.includes("sample-lab") ? new Response("", { status: 404 }) : respond(url)
+        const fetcher = vi.fn(async (path: string) =>
+            fail && path.includes("sample-lab") ? new Response("", { status: 404 }) : respond(path)
         );
         const loader = new RunLoader(fetcher);
         const paths = ["sample-lab/202610.jsonl", "sample-org/202610.jsonl"];
@@ -163,7 +166,7 @@ describe("RunLoader", () => {
         ["lost connection", () => Promise.reject(new TypeError("Failed to fetch"))],
     ])("tries again after a %s", async (_name, fail: () => Promise<Response>) => {
         const fetcher = vi.fn(respond).mockImplementationOnce(fail).mockImplementationOnce(fail);
-        const loader = new RunLoader(fetcher, "./data", 6, [0, 0]);
+        const loader = new RunLoader(fetcher, 6, [0, 0]);
         expect((await loader.load(["sample-lab/202610.jsonl"])).failed).toEqual([]);
         expect(fetcher).toHaveBeenCalledTimes(3);
     });
@@ -171,7 +174,7 @@ describe("RunLoader", () => {
     it("gives up on a file after its last attempt", async () => {
         const errors = vi.spyOn(console, "error").mockImplementation(() => {});
         const fetcher = vi.fn(async () => new Response("", { status: 503 }));
-        const loader = new RunLoader(fetcher, "./data", 6, [0, 0]);
+        const loader = new RunLoader(fetcher, 6, [0, 0]);
         expect((await loader.load(["sample-lab/202610.jsonl"])).failed).toEqual(["sample-lab/202610.jsonl"]);
         expect(fetcher).toHaveBeenCalledTimes(3);
         errors.mockRestore();

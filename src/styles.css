@@ -416,7 +416,7 @@ input[type="checkbox"] {
     height: 15px;
 }
 
-input[type="number"] {
+input[type="text"] {
     font-family: var(--font-main);
     font-size: 0.85em;
     padding: 4px 6px;
@@ -425,12 +425,12 @@ input[type="number"] {
     background: var(--color-bg);
     color: var(--color-text);
     outline: none;
-    width: 4em;
+    width: 15em;
     transition: border-color 0.15s;
 }
 
-input[type="number"]:hover,
-input[type="number"]:focus {
+input[type="text"]:hover,
+input[type="text"]:focus {
     border-color: var(--color-accent);
 }
 

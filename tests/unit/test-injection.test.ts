@@ -20,14 +20,14 @@ describe("read_test_injection", () => {
 
 describe("sample_response", () => {
     it("answers for the files it has, and no others", async () => {
-        const manifest = await sample_response("./data/manifest.json").json();
+        const manifest = await sample_response("manifest.json").json();
         expect(Object.keys(manifest.repositories).every((name) => name.startsWith("sample-"))).toBe(true);
-        expect(sample_response("./data/sample-org/202610.jsonl").ok).toBe(true);
-        expect(sample_response("./data/con/202610.jsonl").status).toBe(404);
+        expect(sample_response("sample-org/202610.jsonl").ok).toBe(true);
+        expect(sample_response("con/202610.jsonl").status).toBe(404);
     });
 
     it("links nowhere real", async () => {
-        const text = await sample_response("./data/sample-lab/202610.jsonl").text();
+        const text = await sample_response("sample-lab/202610.jsonl").text();
         expect(text).not.toContain("github.com");
         expect(text).toContain("https://github.invalid/sample-lab/pipeline/actions/runs/");
     });

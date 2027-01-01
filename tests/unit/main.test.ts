@@ -6,6 +6,7 @@ import {
     change,
     check,
     choose,
+    data_path,
     fetched_urls,
     HEAD_SCRIPT,
     hold,
@@ -121,10 +122,7 @@ describe("page load", () => {
     });
 
     it("links each repository and its latest run to GitHub", async () => {
-        serve(
-            /\.jsonl$/,
-            (url) => new Response(DATA_FILES[url.slice("./data/".length)].replaceAll("github.invalid", "github.com"))
-        );
+        serve(/\.jsonl$/, (url) => new Response(DATA_FILES[data_path(url)].replaceAll("github.invalid", "github.com")));
         await load_page();
         const repository = query<HTMLAnchorElement>("#status_table tbody tr td:nth-child(1) a");
         expect(repository.href).toBe("https://github.com/sample-org/api-server");
@@ -137,7 +135,7 @@ describe("page load", () => {
         await load_page();
         expect(by_id("site_version").textContent).toBe("v1.2.3+abcdef12");
         expect(by_id<HTMLAnchorElement>("source_link").href).toBe("https://github.com/con/spectus");
-        expect(by_id<HTMLAnchorElement>("data_link").href).toBe("https://github.com/con/spectus/tree/data");
+        expect(by_id<HTMLAnchorElement>("data_link").href).toBe("https://github.com/con/spectus-data");
     });
 
     it("opens on the actions tab", async () => {
@@ -160,13 +158,10 @@ describe("page load", () => {
         ]);
     });
 
-    it("says how recent the records are", async () => {
+    it("says where the records come from, and when they were last scanned", async () => {
+        vi.useFakeTimers({ now: new Date("2026-10-17T12:20:00Z"), toFake: ["Date"] });
         await load_page();
-        const latest = ALL_RUNS.map((run) => run.updated_at)
-            .sort()
-            .pop()!;
-        const text = `Runs recorded up to ${latest.slice(0, 16).replace("T", " ")} UTC (`;
-        expect(by_id("data_status").textContent!.startsWith(text)).toBe(true);
+        expect(by_id("data_status").textContent).toBe("Records of con/spectus-data, last scanned 20 minutes ago");
     });
 
     it("counts how long ago a run was from now, however long ago the site was built", async () => {
@@ -485,6 +480,86 @@ describe("URL", () => {
     });
 });
 
+// ── Source ───────────────────────────────────────────────────────────────────
+
+describe("source", () => {
+    const OTHER = { ...MANIFEST, repositories: { "other/tool": ["202610"] } };
+    const run = { ...ALL_RUNS[ALL_RUNS.length - 1], id: 1, repository: "other/tool" };
+    const serve_other = (source: string) => {
+        serve(`${source}/refs/heads/viewer/manifest.json`, JSON.stringify(OTHER));
+        serve(`${source}/refs/heads/viewer/other/202610.jsonl`, JSON.stringify({ [run.created_at]: run }));
+    };
+
+    it("is the repository the address names, or the usual one of an owner", async () => {
+        serve_other("other/spectus-data");
+        await load_page({ url: "/?source=other" });
+        expect(fetched_urls()).toEqual([
+            "https://raw.githubusercontent.com/other/spectus-data/refs/heads/viewer/manifest.json",
+            "https://raw.githubusercontent.com/other/spectus-data/refs/heads/viewer/other/202610.jsonl",
+        ]);
+        expect(totals()[0]).toEqual(["Runs", "1"]);
+        expect(by_id("data_status").textContent).toMatch(/^Records of other\/spectus-data, last scanned/);
+        expect(by_id<HTMLInputElement>("source").value).toBe("other/spectus-data");
+        expect(by_id<HTMLAnchorElement>("data_link").href).toBe("https://github.com/other/spectus-data");
+    });
+
+    it("is chosen in the settings, leaving what was selected in the one before", async () => {
+        serve_other("other/records");
+        await load_page({ url: "/?repo=sample-lab&event=push&period=90" });
+        change("source", "https://github.com/other/records/");
+        await settle();
+        expect(window.location.search).toBe("?period=90&source=other%2Frecords");
+        expect(selector_options().map(([value]) => value)).toEqual(["all", "other", "other/tool"]);
+        expect(totals()[4]).toEqual(["Repositories", "1"]);
+
+        change("source", "");
+        await settle();
+        expect(window.location.search).toBe("?period=90");
+        expect(by_id<HTMLInputElement>("source").value).toBe("con/spectus-data");
+        expect(totals()[4]).toEqual(["Repositories", "5"]);
+    });
+
+    it("is restored by going back", async () => {
+        serve_other("other/spectus-data");
+        await load_page();
+        change("source", "other");
+        await settle();
+        window.history.replaceState({}, "", "/");
+        window.dispatchEvent(new PopStateEvent("popstate"));
+        await settle();
+        expect(totals()[4]).toEqual(["Repositories", "5"]);
+    });
+
+    it("shows nothing of the one before while the next one loads, nor if that comes last", async () => {
+        serve_other("other/spectus-data");
+        await load_page();
+        const release = hold(/other\/spectus-data/);
+        change("source", "other");
+        await settle();
+        expect(totals()[0]).toEqual(["Runs", "—"]);
+        change("source", "con");
+        await settle();
+        release();
+        await settle();
+        expect(totals()[4]).toEqual(["Repositories", "5"]);
+    });
+
+    it("says so when it is no repository, has no records, or has them in another format", async () => {
+        await load_page({ url: "/?source=../../evil" });
+        expect(by_id("data_status").textContent).toBe('"../../evil" is not the name of a GitHub repository.');
+        expect(fetched_urls()).toEqual([]);
+
+        change("source", "nobody/nothing");
+        await settle();
+        expect(by_id("grid_plot").textContent).toBe("nobody/nothing has no records for this page.");
+
+        serve("new/er/refs/heads/viewer/manifest.json", JSON.stringify({ ...MANIFEST, format: 99 }));
+        change("source", "new/er");
+        await settle();
+        expect(by_id("data_status").textContent).toBe("The records of new/er are in a format this page does not read.");
+    });
+});
+
 // ── Theme ────────────────────────────────────────────────────────────────────
 
 describe("theme", () => {
@@ -558,9 +633,9 @@ describe("failures", () => {
     it("says so when the manifest fails to load", async () => {
         serve("manifest.json", not_found);
         await load_page();
-        expect(by_id("data_status").textContent).toBe("Failed to load the data.");
-        expect(by_id("over_time_plot").textContent).toBe("Failed to load the data.");
-        expect(table_rows("status_table")).toEqual([["Failed to load the data."]]);
+        expect(by_id("data_status").textContent).toBe("con/spectus-data has no records for this page.");
+        expect(by_id("over_time_plot").textContent).toBe("con/spectus-data has no records for this page.");
+        expect(table_rows("status_table")).toEqual([["con/spectus-data has no records for this page."]]);
         expect(totals()[0]).toEqual(["Runs", "—"]);
     });
 
@@ -573,7 +648,7 @@ describe("failures", () => {
 
         change("repository_selector", "sample-lab");
         await settle();
-        expect(by_id("data_status").textContent).toMatch(/^Runs recorded up to/);
+        expect(by_id("data_status").textContent).toMatch(/^Records of con\/spectus-data, last scanned/);
     });
 
     it("shows nothing of the last selection while the next one loads", async () => {
@@ -608,7 +683,7 @@ describe("failures", () => {
         serve("manifest.json", JSON.stringify(MANIFEST));
         choose("period", "7");
         await settle();
-        expect(by_id("data_status").textContent).toMatch(/^Runs recorded up to/);
+        expect(by_id("data_status").textContent).toMatch(/^Records of con\/spectus-data, last scanned/);
         expect(selector_options()).toHaveLength(8);
         expect(totals()[0]).toEqual(["Runs", format_count(expected_totals(7).runs)]);
     });
@@ -619,15 +694,15 @@ describe("failures", () => {
         expect(by_id("data_status").textContent).toBe("Failed to load the workflow runs.");
         expect(by_id("grid_plot").textContent).toBe("Failed to load the workflow runs.");
 
-        serve(/\.jsonl$/, (url) => new Response(DATA_FILES[url.slice("./data/".length)]));
+        serve(/\.jsonl$/, (url) => new Response(DATA_FILES[data_path(url)]));
         choose("period", "7");
         await settle();
-        expect(by_id("data_status").textContent).toMatch(/^Runs recorded up to/);
+        expect(by_id("data_status").textContent).toMatch(/^Records of con\/spectus-data, last scanned/);
         expect(last_plot("grid_plot").data[0].type).toBe("heatmap");
     });
 
     it("says that nothing has been recorded yet", async () => {
-        serve("manifest.json", JSON.stringify({ generated_at: GENERATED_AT, latest_run_at: null, repositories: {} }));
+        serve("manifest.json", JSON.stringify({ ...MANIFEST, repositories: {} }));
         await load_page();
         expect(selector_options()).toEqual([["all", "All repositories (0)"]]);
         expect(by_id("over_time_plot").textContent).toBe("No workflow runs have been recorded yet.");
@@ -657,7 +732,7 @@ describe("failures", () => {
                 text.replace(/"duration_seconds":\d+/g, '"duration_seconds":null'),
             ])
         );
-        serve(/\.jsonl$/, (url) => new Response(untimed[url.slice("./data/".length)]));
+        serve(/\.jsonl$/, (url) => new Response(untimed[data_path(url)]));
         await load_page();
         expect(by_id("durations_plot").textContent).toBe("No timed runs in this period.");
         expect(by_id("timing_plot").textContent).toBe("No timed runs in this period.");
@@ -695,7 +770,7 @@ describe("?test&sample_data=true", () => {
 
     it("changes nothing with ?test alone", async () => {
         await load_page({ url: "/?test" });
-        expect(fetched_urls()[0]).toBe("./data/manifest.json");
-        expect(by_id("data_status").textContent).toMatch(/^Runs recorded up to/);
+        expect(data_path(fetched_urls()[0])).toBe("manifest.json");
+        expect(by_id("data_status").textContent).toMatch(/^Records of con\/spectus-data, last scanned/);
     });
 });
