@@ -32,6 +32,8 @@ describe("read_run", () => {
     it.each([
         ["repository", "con/spectus/../../x"],
         ["repository", "<b>/x"],
+        ["repository", "evil/.."],
+        ["repository", "logout/."],
         ["created_at", "yesterday"],
         ["created_at", "2026-13-01T00:00:00Z"],
         ["created_at", "+200000-01-01T00:00:00Z"],
@@ -65,6 +67,7 @@ describe("read_manifest", () => {
         expect(read_manifest(MANIFEST, NOW)).toEqual(MANIFEST);
         const { parts, ...whole } = MANIFEST;
         expect(read_manifest(whole, NOW)).toEqual({ ...MANIFEST, parts });
+        expect(read_manifest({ ...MANIFEST, parts: null }, NOW)).toEqual({ ...MANIFEST, parts });
         // One of a source that is not scanned any more
         expect(read_manifest({ ...MANIFEST, generated_at: "2020-01-01T00:00:00Z" }, NOW)).not.toBeNull();
     });
@@ -74,6 +77,7 @@ describe("read_manifest", () => {
         [],
         { ...MANIFEST, format: "1" },
         { ...MANIFEST, generated_at: "9999-12-31T23:59:59Z" },
+        { ...MANIFEST, generated_at: "0000-01-01T00:00:00Z" },
         { ...MANIFEST, generated_at: undefined },
         { ...MANIFEST, repositories: undefined },
         { ...MANIFEST, repositories: { "no-owner": ["202610"] } },

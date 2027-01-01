@@ -285,7 +285,9 @@ export function durations_figure(
         line: { color: theme.series, width: 1.5 },
         fillcolor: `${theme.series}33`,
         showlegend: false,
-        hovertemplate: `${escape_plot_text(group.label)}<br>Median ${format_duration(group.median)}<extra></extra>`,
+        // Not within the template, where Plotly would read a name such as "%{x}" as a part of that
+        text: group.durations.map(() => `${escape_plot_text(group.label)}<br>Median ${format_duration(group.median)}`),
+        hovertemplate: "%{text}<extra></extra>",
     }));
     const layout: Partial<Layout> = {
         ...base_layout(theme, "Run duration per workflow", plot_width),

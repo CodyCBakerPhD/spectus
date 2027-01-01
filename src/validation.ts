@@ -6,10 +6,12 @@
 import type { Manifest, WorkflowRun } from "./data.js";
 
 const DAY_MS = 86400000;
+/** Before GitHub Actions: no scan is older, and the page draws every day of a period up to the last one. */
+const EARLIEST_SCAN = Date.parse("2018-01-01T00:00:00Z");
 /** Longer than a run can take, from being created through a re-run up to 30 days later that lasts 35 days at most. */
 const LONGEST_RUN_MS = 100 * DAY_MS;
 
-const REPOSITORY = /^[A-Za-z0-9_][A-Za-z0-9_-]*\/[A-Za-z0-9._-]+$/;
+const REPOSITORY = /^[A-Za-z0-9_][A-Za-z0-9_-]*\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
 const TIMESTAMP = /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/;
 const MONTH = /^\d{6}$/;
 /** Far more than an owner's file for a month will ever be in; each is a request. */
@@ -83,10 +85,11 @@ export function read_run(value: unknown): WorkflowRun | null {
 /** A manifest with only what there should be in it, or null if that is not what it should be. */
 export function read_manifest(value: unknown, now: Date): Manifest | null {
     if (!is_object(value)) return null;
-    const { format, generated_at, repositories, parts = {} } = value;
+    const { format, generated_at, repositories } = value;
+    const parts = value.parts ?? {};
     if (!is_count(format) || !is_time(generated_at) || !is_object(repositories) || !is_object(parts)) return null;
-    // The page draws every day up to then
-    if (Date.parse(generated_at as string) > now.getTime() + DAY_MS) return null;
+    const scanned = Date.parse(generated_at as string);
+    if (scanned < EARLIEST_SCAN || scanned > now.getTime() + DAY_MS) return null;
     const is_month: Check = (month) => typeof month === "string" && MONTH.test(month);
     const has_months = ([name, months]: [string, unknown]) => is_repository(name) && is_list_of(is_month)(months);
     const has_parts = ([file, count]: [string, unknown]) =>

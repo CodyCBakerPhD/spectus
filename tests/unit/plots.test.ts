@@ -113,7 +113,13 @@ describe("status_grid_figure", () => {
         expect(heatmap.text[0][0]).toContain(`${text}<br>2026-10-12`);
         const groups = [{ key: "a", label: name, durations: [60], median: 60 }];
         const box = durations_figure(groups, DARK_THEME, false, 1000).data[0] as any;
-        expect([box.name, box.hovertemplate]).toEqual([text, `${text}<br>Median 1m<extra></extra>`]);
+        expect([box.name, box.text]).toEqual([text, [`${text}<br>Median 1m`]]);
+    });
+
+    it("keeps names out of the templates that Plotly fills in", () => {
+        const groups = [{ key: "a", label: "%{x:300000000}", durations: [60], median: 60 }];
+        const box = durations_figure(groups, DARK_THEME, false, 1000).data[0] as any;
+        expect(box.hovertemplate).toBe("%{text}<extra></extra>");
     });
 
     it("narrows the gaps between narrow cells, which would otherwise not be drawn", () => {
@@ -166,7 +172,7 @@ describe("durations_figure", () => {
         expect(data.map((trace: any) => trace.name)).toEqual(["Slow", "Fast"]);
         expect((data[0] as any).x).toEqual([10, 20]);
         expect((data[0] as any).marker.color).toBe(LIGHT_THEME.series);
-        expect((data[0] as any).hovertemplate).toBe("Slow<br>Median 15m<extra></extra>");
+        expect((data[0] as any).text).toEqual(["Slow<br>Median 15m", "Slow<br>Median 15m"]);
         expect((layout.xaxis as any).type).toBe("linear");
     });
 

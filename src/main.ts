@@ -418,7 +418,9 @@ function populate_repositories(current: Manifest | null) {
     const owners = new Map<string, string[]>();
     for (const repository of repositories) {
         const owner = repository.split("/")[0];
-        owners.set(owner, [...(owners.get(owner) ?? []), repository]);
+        const names = owners.get(owner);
+        if (names) names.push(repository);
+        else owners.set(owner, [repository]);
     }
     select.innerHTML = "";
     const count = current ? ` (${format_count(repositories.length)})` : "";

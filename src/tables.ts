@@ -117,7 +117,7 @@ export function outcome_badge(outcome: Outcome): string {
     );
 }
 
-const RUN_URL = /^https:\/\/github\.com\/[\w-]+\/[\w.-]+\/actions\/runs\/\d+$/;
+const RUN_URL = /^https:\/\/github\.com\/[\w-]+\/(?!\.{1,2}\/)[\w.-]+\/actions\/runs\/\d+$/;
 
 function link(href: string, text: string, title_attribute: string): string {
     return (

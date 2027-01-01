@@ -123,6 +123,7 @@ describe("links", () => {
         "https://github.com/login/oauth/authorize?client_id=x",
         "https://github.com/evil/x/releases/download/v1/x.exe",
         "https://github.com/con/spectus/actions/runs/123/../../../../evil",
+        "https://github.com/x/../actions/runs/1",
     ])("lead nowhere for a run at %s", (url) => {
         expect(run_link({ ...run, url }, "<b>x</b>", '"')).toBe('<span title="&quot;">&lt;b&gt;x&lt;/b&gt;</span>');
         expect(repository_link({ ...run, url })).toBe("<span>con/spectus</span>");

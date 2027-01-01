@@ -195,7 +195,10 @@ function build_lane(
         const minute = ((due_at - ORIGIN) / MINUTE_MS) % minutes;
         const at_minute = delays.get(minute) ?? new Map<string, number[]>();
         delays.set(minute, at_minute);
-        at_minute.set(name, [...(at_minute.get(name) ?? []), (Date.parse(run.created_at) - due_at) / 1000]);
+        const delay = (Date.parse(run.created_at) - due_at) / 1000;
+        const own = at_minute.get(name);
+        if (own) own.push(delay);
+        else at_minute.set(name, [delay]);
     }
     const due = Array.from(delays)
         .sort((a, b) => a[0] - b[0])
