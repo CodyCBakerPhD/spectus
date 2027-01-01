@@ -8,6 +8,7 @@ recognized by what they select.
 
 import dataclasses
 import hashlib
+import itertools
 import json
 import re
 import typing
@@ -15,6 +16,7 @@ import urllib.parse
 
 from spectus.github import API_URL, HttpResponse
 
+_repository_ids = itertools.count(1)
 PAGE_SIZE_PATTERN = re.compile(r"runs\(first: (\d+)")
 
 
@@ -58,6 +60,8 @@ class Repository:
     fork: bool = False
     private: bool = False
     workflows: list[Workflow] = dataclasses.field(default_factory=list)
+    # What a rename leaves as it is
+    node_id: str = dataclasses.field(default_factory=lambda: f"R_{next(_repository_ids)}")
 
 
 def _response(status: int, payload: object = None, *, headers: dict[str, str] | None = None) -> HttpResponse:
@@ -88,10 +92,17 @@ class FakeGitHub:
         self.repositories[name_with_owner] = repository
         return repository
 
+    def rename(self, old: str, new: str) -> None:
+        """Rename or transfer a repository; the old name leads to it until another repository takes that name."""
+        repository = self.repositories.pop(old)
+        repository.name_with_owner = new
+        self.repositories[new] = repository
+        self.renamed[old] = new
+
     def add_workflow(self, repository: Repository, name: str, path: str | None = None) -> Workflow:
         index = len(repository.workflows)
         workflow = Workflow(
-            node_id=f"W_{repository.name_with_owner}_{index}",
+            node_id=f"W_{repository.node_id}_{index}",
             name=name,
             path=path or f".github/workflows/{name.lower().replace(' ', '-')}.yml",
             repository=repository,
@@ -203,6 +214,10 @@ class FakeGitHub:
             data = self._repositories(variables)
         elif "... on Workflow " in query:
             data = self._workflow_runs(query, variables)
+        elif "... on Repository " in query:
+            by_id = {repository.node_id: repository for repository in self.repositories.values()}
+            found = [by_id.get(node_id) for node_id in variables["ids"]]
+            data = {"nodes": [repository and {"nameWithOwner": repository.name_with_owner} for repository in found]}
         elif "... on WorkflowRun" in query:
             data = {"nodes": [self._run_details(node_id) for node_id in variables["ids"]]}
         else:  # pragma: no cover
@@ -232,7 +247,9 @@ class FakeGitHub:
             "repositoryOwner": {
                 "repositories": {
                     "pageInfo": {"hasNextPage": start + 100 < len(owned), "endCursor": str(start + 100)},
-                    "nodes": [{"nameWithOwner": repository.name_with_owner} for repository in page],
+                    "nodes": [
+                        {"id": repository.node_id, "nameWithOwner": repository.name_with_owner} for repository in page
+                    ],
                 },
             },
         }
@@ -243,12 +260,14 @@ class FakeGitHub:
             if not key.startswith("owner"):
                 continue
             index = key.removeprefix("owner")
-            name = self.renamed.get(f"{owner}/{variables[f'name{index}']}", f"{owner}/{variables[f'name{index}']}")
+            name = f"{owner}/{variables[f'name{index}']}"
+            if name not in self.repositories:
+                name = self.renamed.get(name, name)
             found = next(
                 (repository for key, repository in self.repositories.items() if key.casefold() == name.casefold()),
                 None,
             )
-            data[f"r{index}"] = {"nameWithOwner": found.name_with_owner} if found else None
+            data[f"r{index}"] = {"id": found.node_id, "nameWithOwner": found.name_with_owner} if found else None
         return data
 
     def _files(self, variables: dict) -> dict:

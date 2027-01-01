@@ -51,7 +51,7 @@ The `data` branch holds `data/{owner}/{repository}/{YYYYMM}.jsonl`.
 Each line is a JSON object whose only key is the minute the run was created (UTC, `YYYY-MM-DDTHH:MM`), and whose value is one record:
 
 ```json
-{"2026-10-17T09:00":{"id":18000000001,"repository":"con/spectus","workflow_name":"Tests","workflow_path":".github/workflows/tests.yml","run_number":42,"run_attempt":1,"event":"push","status":"completed","conclusion":"success","created_at":"2026-10-17T09:00:12Z","updated_at":"2026-10-17T09:06:40Z","scheduled_for":null,"triggered_at":"2026-10-17T09:00:12Z","started_at":"2026-10-17T09:00:20Z","completed_at":"2026-10-17T09:06:38Z","duration_seconds":378,"job_count":5,"max_concurrent_jobs":3,"head_branch":"main","head_sha":"…","actor":"octocat","url":"https://github.com/con/spectus/actions/runs/18000000001"}}
+{"2026-10-17T09:00":{"id":18000000001,"repository":"con/spectus","workflow_name":"Tests","workflow_path":".github/workflows/tests.yml","run_number":42,"run_attempt":1,"event":"push","status":"completed","conclusion":"success","created_at":"2026-10-17T09:00:12Z","updated_at":"2026-10-17T09:06:40Z","schedules":null,"scheduled_for":null,"triggered_at":"2026-10-17T09:00:12Z","started_at":"2026-10-17T09:00:20Z","completed_at":"2026-10-17T09:06:38Z","duration_seconds":378,"job_count":5,"max_concurrent_jobs":3,"head_branch":"main","head_sha":"…","actor":"octocat","url":"https://github.com/con/spectus/actions/runs/18000000001"}}
 ```
 
 A file holds the runs created in its month.
@@ -61,7 +61,7 @@ Only finished runs are recorded.
 Lines are only ever appended, never rewritten, and a record is never appended twice: what a file already holds decides what is new.
 A run is told apart by its ID and the time it was last updated, so a run that is re-run after it was recorded is recorded again, in its new state and with a higher `run_attempt`.
 
-When a repository is renamed or transferred, its files move to its new name.
+When a repository is renamed or transferred, its files move to its new name, even if another repository has taken the old one.
 The records in them keep the name the repository had when they were written.
 
 `started_at` and `completed_at` are when the first job of the latest attempt started and its last job finished, and `duration_seconds` is the time between them.
@@ -72,6 +72,7 @@ Except for `job_count`, they are taken from the run's first 100 jobs.
 `triggered_at` is when the latest attempt was triggered: when the run was created, or, for a re-run, when it was re-run.
 From then until `started_at`, the run was waiting to start.
 
+`schedules` lists every schedule of a scheduled run's workflow, each as its `cron` followed by its timezone unless that is UTC.
 `scheduled_for` is when a run on a schedule was due, which can be long before GitHub created it.
 GitHub does not report it, so the scan works it out from the `cron` (and `timezone`) in the workflow file at the run's commit, as the last time any of its schedules was due before the run was created.
 A run so late that its schedule came due again in the meantime is therefore taken for the later one.
@@ -79,7 +80,7 @@ A run so late that its schedule came due again in the meantime is therefore take
 ## How a scan stays cheap
 
 1. **Repositories.** The public repositories of each organization, and each listed repository, are looked up through GraphQL, which also follows renames.
-   The answer is cached for six hours.
+   This is asked every time, at about one point per 100 repositories: a name can come to lead to another repository.
 2. **Change detection.** The newest run of each repository is requested from the REST API, and a repository whose newest run looks as it did in the previous scan is skipped.
    The request carries the ETag of the previous scan, to which GitHub answers `304 Not Modified`, at no cost to the rate limit, when nothing changed.
    That only works with a token that stays the same: an ETag depends on the token it was given to, and every GitHub Actions job has a token of its own.
@@ -101,7 +102,8 @@ Records are appended as they are fetched, so what it got is kept.
 Repositories are scanned in chunks of 25, least recently checked first, so the next scan starts with those this one did not get to.
 
 What GitHub fails to answer, or refuses, is asked about in smaller and smaller batches, until what fails is a single workflow or run.
-That one is reported as a warning and tried again by the next scan, and everything else goes on.
+That one is reported as a warning and tried again by later scans for up to 35 days, and everything else goes on.
+A run is also held back, for up to a day, if GitHub does not answer about its workflow file or when it was re-run, since a record is never corrected.
 Only a rejected token, or GitHub being down altogether, fails the scan.
 
 Each run writes a summary of what it found and what it spent: REST requests and how many were `304`, and GraphQL points.

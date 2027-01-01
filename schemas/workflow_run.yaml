@@ -37,6 +37,7 @@ classes:
       - conclusion
       - created_at
       - updated_at
+      - schedules
       - scheduled_for
       - triggered_at
       - started_at
@@ -92,6 +93,9 @@ slots:
     description: When the run was last updated before it was observed.
     range: datetime
     required: true
+  schedules:
+    description: For a run on a schedule, every schedule in its workflow file at the run's commit, each as its `cron` followed by its timezone unless that is UTC; null for any other run, or if they could not be read.
+    multivalued: true
   scheduled_for:
     description: When a run on a schedule was due, worked out from the `cron` in its workflow file, since GitHub does not report it; null for any other run, or if it could not be told. The run is created later than this, sometimes by a lot.
     range: datetime

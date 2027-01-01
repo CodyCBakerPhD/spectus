@@ -1,5 +1,8 @@
 import datetime
+import importlib.resources
+import zoneinfo
 
+import cronsim
 import pytest
 
 from spectus.schedules import Schedule, last_due, parse_schedules
@@ -95,3 +98,44 @@ def test_last_due_follows_a_timezone_through_its_clock_changes():
 def test_schedules_that_make_no_sense_are_passed_over(schedule):
     assert due(schedule) is None
     assert due(schedule, Schedule(cron="0 12 * * *")) == "Sat 2026-10-17 12:00"
+
+
+@pytest.mark.parametrize(
+    ("cron", "timezone", "created_at", "expected"),
+    [
+        # 01:30 and 02:30 before the clocks went back, by runs created in the hour that came twice
+        ("30 1 * * *", "America/New_York", "2026-11-01T06:05:00", "Sun 2026-11-01 05:30"),
+        ("30 2 * * *", "Europe/Berlin", "2026-10-25T01:10:00", "Sun 2026-10-25 00:30"),
+    ],
+)
+def test_last_due_sees_through_the_hour_that_comes_twice(cron, timezone, created_at, expected):
+    moment = datetime.datetime.fromisoformat(f"{created_at}+00:00")
+    assert due(Schedule(cron=cron, timezone=timezone), created_at=moment) == expected
+
+
+@pytest.mark.parametrize("timezone", ["America/New_York", "Europe/Berlin", "Australia/Lord_Howe", "UTC"])
+@pytest.mark.parametrize("cron", ["30 1 * * *", "0 2 * * *", "30 2 * * *", "15 * * * *", "*/20 * * * *", "0 3 * * 0"])
+@pytest.mark.parametrize("night", ["2026-03-08", "2026-03-29", "2026-04-05", "2026-10-04", "2026-10-25", "2026-11-01"])
+def test_last_due_agrees_with_going_through_every_time_it_was_due(timezone, cron, night):
+    midnight = datetime.datetime.fromisoformat(f"{night}T00:00:00+00:00")
+    begin = (midnight - datetime.timedelta(days=9)).astimezone(zoneinfo.ZoneInfo(timezone))
+    times = []
+    for moment in cronsim.CronSim(cron, begin):
+        times.append(moment.astimezone(datetime.UTC))
+        if times[-1] > midnight + datetime.timedelta(days=2):
+            break
+    for minutes in range(-720, 1440, 7):
+        created_at = midnight + datetime.timedelta(minutes=minutes)
+        expected = max(moment for moment in times if moment <= created_at)
+        assert last_due((Schedule(cron=cron, timezone=timezone),), created_at) == expected, created_at
+
+
+def test_timezones_go_by_their_old_names_too():
+    # From the `tzdata` package, since an operating system may leave these out
+    assert importlib.resources.files("tzdata").joinpath("zoneinfo", "US", "Eastern").is_file()
+    assert due(Schedule(cron="30 5 * * *", timezone="US/Eastern")) == "Sat 2026-10-17 09:30"
+
+
+def test_schedules_are_written_with_their_timezone_unless_that_is_utc():
+    assert str(Schedule(cron="0 3 * * *")) == "0 3 * * *"
+    assert str(Schedule(cron="0 3 * * *", timezone="Europe/Berlin")) == "0 3 * * * Europe/Berlin"

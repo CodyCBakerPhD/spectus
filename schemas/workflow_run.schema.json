@@ -132,6 +132,16 @@
                         "null"
                     ]
                 },
+                "schedules": {
+                    "description": "For a run on a schedule, every schedule in its workflow file at the run's commit, each as its `cron` followed by its timezone unless that is UTC; null for any other run, or if they could not be read.",
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": [
+                        "array",
+                        "null"
+                    ]
+                },
                 "started_at": {
                     "description": "When the first job of the latest attempt of the run started; jobs carried over from an earlier attempt are left out.",
                     "format": "date-time",
@@ -293,6 +303,16 @@
             "format": "date-time",
             "type": [
                 "string",
+                "null"
+            ]
+        },
+        "schedules": {
+            "description": "For a run on a schedule, every schedule in its workflow file at the run's commit, each as its `cron` followed by its timezone unless that is UTC; null for any other run, or if they could not be read.",
+            "items": {
+                "type": "string"
+            },
+            "type": [
+                "array",
                 "null"
             ]
         },

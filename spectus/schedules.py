@@ -21,6 +21,10 @@ class Schedule:
     cron: str
     timezone: str = "UTC"
 
+    def __str__(self) -> str:
+        """Write the schedule as its `cron`, followed by its timezone unless that is UTC."""
+        return self.cron if self.timezone == "UTC" else f"{self.cron} {self.timezone}"
+
 
 def parse_schedules(text: str, /) -> tuple[Schedule, ...]:
     """Read the schedules out of the text of a workflow file; a file that cannot be read as one has none."""
@@ -45,10 +49,17 @@ def last_due(schedules: tuple[Schedule, ...], created_at: datetime.datetime, /) 
         try:
             # A moment later, since the search is for times strictly before the one given
             after = (created_at + datetime.timedelta(seconds=1)).astimezone(zoneinfo.ZoneInfo(schedule.timezone))
-            due = next(cronsim.CronSim(schedule.cron, after, reverse=True), None)
+            earlier = next(cronsim.CronSim(schedule.cron, after, reverse=True), None)
+            if earlier is None:
+                continue
+            # Searching backward goes by the clock on the wall, and misses what came earlier on it during the hour that
+            # is repeated when the clock is set back
+            moments.append(earlier.astimezone(datetime.UTC))
+            for later in cronsim.CronSim(schedule.cron, earlier):
+                if later.astimezone(datetime.UTC) > created_at:
+                    break
+                moments.append(later.astimezone(datetime.UTC))
         # An unknown timezone raises a KeyError, and a malformed one a ValueError
         except (cronsim.CronSimError, KeyError, ValueError):
             continue
-        if due is not None:
-            moments.append(due.astimezone(datetime.UTC))
     return max(moments, default=None)

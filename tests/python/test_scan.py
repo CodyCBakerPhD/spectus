@@ -51,8 +51,9 @@ def test_an_unchanged_repository_costs_one_free_request(github, spectus, make_sc
 
     assert result.changed == []
     assert result.appended == {}
-    # The repository lookup is cached, and the probe is answered 304
-    assert github.graphql_queries() == []
+    # Besides looking its name up again, which is never taken from a cache
+    (lookup,) = github.graphql_queries()
+    assert "repository(owner:" in lookup["query"]
     ((url, headers),) = github.rest_requests()
     assert url.endswith("/repos/con/spectus/actions/runs?per_page=1")
     assert "If-None-Match" in headers
@@ -93,7 +94,7 @@ def test_unfinished_runs_are_recorded_once_they_finish(github, spectus, make_sca
     assert result.changed == []
     assert result.appended == {"con/spectus": 1}
     assert result.pending == 0
-    (query,) = github.graphql_queries()
+    (query,) = github.graphql_queries("... on")
     assert query["variables"] == {"ids": [running.node_id]}
     assert stored(data_dir)[-1]["conclusion"] == "cancelled"
 
@@ -150,8 +151,10 @@ def test_organizations_cover_their_public_repositories_but_not_forks(github, mak
     github.add_repository("con/other")
 
     scanner, _ = make_scanner()
+    ids = {name: github.repositories[name].node_id for name in ("dandi/dandi-archive", "dandi/dandi-cli")}
     assert scanner.resolve_repositories(config(organizations=["dandi"])) == Lookup(
         repositories=["dandi/dandi-archive", "dandi/dandi-cli"],
+        ids=ids,
         warnings=[],
         complete=True,
     )
@@ -354,7 +357,7 @@ def test_an_unchanged_repository_is_recognized_with_another_token(github, spectu
     scanner, client = make_scanner(token="second job")
     result = scanner.scan(config(repositories=["con/spectus"]))
     assert result.changed == []
-    assert github.graphql_queries() == []
+    assert github.graphql_queries("... on") == []
     assert (client.usage.rest_requests, client.usage.rest_not_modified) == (1, 0)
 
 
@@ -380,7 +383,7 @@ def test_a_repository_with_more_runs_than_one_scan_can_fetch_is_finished_over_se
     names = ["con/a-busy-one", *add_repositories(github, 30)]
     appended = []
     for _ in range(6):
-        github.points = 25
+        github.points = 27
         result = make_scanner()[0].scan(config(repositories=names))
         appended.append(sum(result.appended.values()))
         if result.stopped_early is None:
@@ -447,13 +450,22 @@ def test_an_organization_that_refuses_the_token_holds_nothing_else_up(github, sp
 
     github.unanswerable["locked"] = graphql_error(type="FORBIDDEN", message="SAML enforcement")
     scanner, _ = make_scanner()
-    scanner._cache.graphql.clear()
     result = scanner.scan(wanted)
     assert result.failed is None
     assert result.repositories == ["con/spectus"]
     assert "locked: could not be looked up" in result.warnings[0]
     # Its repositories are still wanted, so their progress is kept
     assert "locked/tool" in json.loads((cache_dir / "state.json").read_text())
+
+
+def test_an_organization_that_refuses_the_token_is_not_asked_about_repository_by_repository(github, make_scanner):
+    add_repositories(github, 30)
+    wanted = config(organizations=["con"])
+    make_scanner()[0].scan(wanted)
+    github.unanswerable["con"] = graphql_error(type="FORBIDDEN", message="SAML enforcement")
+    github.clear_requests()
+    make_scanner()[0].scan(wanted)
+    assert len(github.graphql_queries()) == 1
 
 
 def test_a_listed_repository_that_cannot_be_looked_up_is_skipped_with_a_warning(github, spectus, make_scanner):
@@ -520,11 +532,8 @@ def test_a_forced_scan_finds_reruns_of_any_run_that_can_still_be_rerun(github, m
 def test_a_renamed_repository_keeps_its_records_and_progress(github, spectus, make_scanner, data_dir, clock):
     make_scanner()[0].scan(config(repositories=["con/spectus"]))
 
-    del github.repositories["con/spectus"]
-    spectus.name_with_owner = "dandi/spectus"
-    github.repositories["dandi/spectus"] = spectus
-    github.renamed["con/spectus"] = "dandi/spectus"
-    clock.now += datetime.timedelta(hours=7)
+    github.rename("con/spectus", "dandi/spectus")
+    clock.now += datetime.timedelta(hours=1)
     github.clear_requests()
 
     result = make_scanner()[0].scan(config(repositories=["con/spectus"]))
@@ -535,6 +544,67 @@ def test_a_renamed_repository_keeps_its_records_and_progress(github, spectus, ma
     assert stored(data_dir) == []
     assert [record["run_number"] for record in stored(data_dir, "dandi/spectus")] == [1, 2]
     assert "`con/spectus` is now `dandi/spectus`" in render_summary(result)
+
+
+@pytest.mark.parametrize("organizations", [["dandi"], ["con", "dandi"]])
+def test_a_repository_is_recognized_after_another_took_its_name(  # noqa: PLR0913 (fixtures)
+    github,
+    spectus,
+    make_scanner,
+    data_dir,
+    clock,
+    organizations,
+):
+    wanted = config(organizations=organizations, repositories=["con/spectus"])
+    make_scanner()[0].scan(wanted)
+    github.rename("con/spectus", "dandi/spectus")
+    fork = github.add_repository("con/spectus", fork=True)
+    github.add_run(github.add_workflow(fork, "Tests"), "2026-10-17T11:00:00Z")
+    clock.now += datetime.timedelta(hours=1)
+
+    result = make_scanner()[0].scan(wanted)
+    assert result.renamed == {"con/spectus": "dandi/spectus"}
+    assert result.appended == {"con/spectus": 1}
+    assert len(stored(data_dir, "dandi/spectus")) == 2
+    assert make_scanner()[0].scan(wanted).renamed == {}
+
+
+def test_a_name_whose_former_repository_is_unaccounted_for_sits_out_a_scan(github, spectus, make_scanner, data_dir):
+    wanted = config(repositories=["con/spectus"])
+    make_scanner()[0].scan(wanted)
+    former = spectus.node_id
+    github.rename("con/spectus", "elsewhere/spectus")
+    fork = github.add_repository("con/spectus", fork=True)
+    github.add_run(github.add_workflow(fork, "Tests"), "2026-10-17T11:00:00Z")
+
+    # It is not in the configuration under its new name, so only its ID leads to it
+    github.unanswerable[former] = BAD_GATEWAY
+    result = make_scanner()[0].scan(wanted)
+    assert (result.renamed, result.appended) == ({}, {})
+    assert result.warnings == ["con/spectus: GitHub did not say where the repository it was before went"]
+
+    github.unanswerable.clear()
+    result = make_scanner()[0].scan(wanted)
+    assert result.renamed == {"con/spectus": "elsewhere/spectus"}
+    assert result.appended == {"con/spectus": 1}
+    assert len(stored(data_dir, "elsewhere/spectus")) == 2
+
+
+def test_a_name_whose_former_repository_is_gone_is_scanned(github, spectus, make_scanner):
+    make_scanner()[0].scan(config(repositories=["con/spectus"]))
+    del github.repositories["con/spectus"]
+    github.add_run(github.add_workflow(github.add_repository("con/spectus"), "Tests"), "2026-10-17T11:00:00Z")
+    result = make_scanner()[0].scan(config(repositories=["con/spectus"]))
+    assert (result.renamed, result.appended, result.warnings) == ({}, {"con/spectus": 1}, [])
+
+
+def test_a_renamed_repository_is_recognized_without_the_cache(github, spectus, make_scanner, data_dir, cache_dir):
+    make_scanner()[0].scan(config(repositories=["con/spectus"]))
+    github.rename("con/spectus", "dandi/spectus")
+    shutil.rmtree(cache_dir)
+    result = make_scanner()[0].scan(config(repositories=["con/spectus"]))
+    assert result.renamed == {"con/spectus": "dandi/spectus"}
+    assert result.appended == {}
 
 
 def test_records_of_repositories_no_longer_configured_stay_where_they_are(github, spectus, make_scanner, data_dir):
@@ -580,6 +650,7 @@ def test_scheduled_runs_are_recorded_with_the_time_they_were_due(github, make_sc
         "2026-10-17T03:00:00Z",
         None,
     ]
+    assert [record["schedules"] for record in stored(data_dir)] == [["0 3 * * *"], ["0 3 * * *"], None]
     # Both runs are of the same commit, whose file is asked for once
     (query,) = github.graphql_queries("object(expression:")
     assert query["variables"]["file0"] == f"{'0' * 40}:{nightly.path}"
@@ -591,20 +662,95 @@ def test_a_scan_without_scheduled_runs_asks_for_no_files(github, spectus, make_s
     assert github.graphql_queries("object(expression:") == []
 
 
-def test_a_scheduled_run_whose_file_cannot_be_read_is_recorded_all_the_same(github, make_scanner, data_dir):
+def test_a_scheduled_run_whose_file_is_gone_is_recorded_without_its_schedule(github, make_scanner, data_dir):
     repository = github.add_repository("con/spectus")
-    gone = github.add_workflow(repository, "Gone")
-    refused = github.add_workflow(repository, "Refused")
-    readable = github.add_workflow(repository, "Readable")
-    readable.text = refused.text = NIGHTLY
-    for workflow in (gone, refused, readable):
-        github.add_run(workflow, "2026-10-17T03:12:30Z", event="schedule")
-    github.unanswerable[f"{'0' * 40}:{refused.path}"] = BAD_GATEWAY
-
+    github.add_run(github.add_workflow(repository, "Gone"), "2026-10-17T03:12:30Z", event="schedule")
     result = make_scanner()[0].scan(config(repositories=["con/spectus"]))
-    assert result.appended == {"con/spectus": 3}
-    assert {record["workflow_name"]: record["scheduled_for"] for record in stored(data_dir)} == {
-        "Gone": None,
-        "Refused": None,
-        "Readable": "2026-10-17T03:00:00Z",
-    }
+    assert result.warnings == []
+    (record,) = stored(data_dir)
+    assert (record["schedules"], record["scheduled_for"]) == (None, None)
+
+
+def test_a_scheduled_run_waits_for_its_file_to_be_answered_about(github, make_scanner, data_dir, clock):
+    repository = github.add_repository("con/spectus")
+    nightly = github.add_workflow(repository, "Nightly")
+    nightly.text = NIGHTLY
+    run = github.add_run(nightly, "2026-10-17T03:12:30Z", event="schedule")
+    file = f"{'0' * 40}:{nightly.path}"
+    github.unanswerable[file] = BAD_GATEWAY
+    result = make_scanner()[0].scan(config(repositories=["con/spectus"]))
+    assert result.appended == {}
+    assert result.pending == 1
+    assert result.warnings == [f"con/spectus: GitHub did not say when the run {run.node_id} was due or re-run"]
+
+    del github.unanswerable[file]
+    clock.now += datetime.timedelta(hours=1)
+    assert make_scanner()[0].scan(config(repositories=["con/spectus"])).appended == {"con/spectus": 1}
+    assert stored(data_dir)[0]["scheduled_for"] == "2026-10-17T03:00:00Z"
+
+
+def test_a_run_is_recorded_without_a_detail_github_keeps_refusing(github, make_scanner, data_dir, clock):
+    repository = github.add_repository("con/spectus")
+    nightly = github.add_workflow(repository, "Nightly")
+    github.add_run(nightly, "2026-10-17T03:12:30Z", event="schedule")
+    github.unanswerable[f"{'0' * 40}:{nightly.path}"] = graphql_error(type="FORBIDDEN")
+    assert make_scanner()[0].scan(config(repositories=["con/spectus"])).appended == {}
+    clock.now += datetime.timedelta(hours=25)
+    assert make_scanner()[0].scan(config(repositories=["con/spectus"])).appended == {"con/spectus": 1}
+    assert stored(data_dir)[0]["scheduled_for"] is None
+
+
+def test_a_rerun_waits_for_its_attempt_to_be_answered_about(github, make_scanner, data_dir):
+    workflow = github.add_workflow(github.add_repository("con/spectus"), "CI")
+    jobs = [("2026-10-17T09:00:20Z", "2026-10-17T09:04:00Z")]
+    github.add_run(
+        workflow,
+        "2026-10-15T09:00:00Z",
+        attempt=2,
+        attempt_started_at="2026-10-17T09:00:00Z",
+        jobs=jobs,
+    )
+    real_attempt = github._attempt
+    github._attempt = lambda run_id, number: BAD_GATEWAY
+    result = make_scanner()[0].scan(config(repositories=["con/spectus"]))
+    assert (result.appended, result.pending) == ({}, 1)
+    github._attempt = real_attempt
+    assert make_scanner()[0].scan(config(repositories=["con/spectus"])).appended == {"con/spectus": 1}
+    assert stored(data_dir)[0]["duration_seconds"] == 220
+
+
+@pytest.mark.parametrize("age", [10, 40, 85])
+def test_a_run_of_any_age_github_did_not_answer_about_is_recorded_later(github, make_scanner, clock, age):
+    workflow = github.add_workflow(github.add_repository("con/spectus"), "CI")
+    runs = [
+        github.add_run(workflow, (NOW - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        for days in range(89, 0, -1)
+    ]
+    missed = runs[89 - age]
+    github.unanswerable[missed.node_id] = BAD_GATEWAY
+    assert make_scanner()[0].scan(config(repositories=["con/spectus"])).appended == {"con/spectus": 88}
+    github.unanswerable.clear()
+    clock.now += datetime.timedelta(hours=1)
+    assert make_scanner()[0].scan(config(repositories=["con/spectus"])).appended == {"con/spectus": 1}
+
+
+def test_a_secondary_rate_limit_that_persists_stops_the_scan_without_giving_up_on_runs(github, make_scanner):
+    runs = add_hourly_runs(github, "con/busy", 300)
+    message = "You have exceeded a secondary rate limit. Please wait a few minutes before you try again."
+    github.unanswerable[runs[0].node_id] = graphql_error(message=message)
+    result = make_scanner()[0].scan(config(repositories=["con/busy"]))
+    assert "secondary rate limit" in result.stopped_early
+    assert result.warnings == []
+    github.unanswerable.clear()
+    result = make_scanner()[0].scan(config(repositories=["con/busy"]))
+    assert result.stopped_early is None
+    assert result.appended["con/busy"] > 0
+
+
+def test_unexplained_errors_throughout_are_an_outage(github, make_scanner):
+    names = add_repositories(github, 60)
+    for name in names:
+        workflow = github.repositories[name].workflows[0]
+        github.unanswerable[workflow.node_id] = graphql_error(message="Something went wrong while executing your query")
+    result = make_scanner()[0].scan(config(repositories=names))
+    assert "Something went wrong" in result.failed

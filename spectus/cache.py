@@ -8,20 +8,20 @@ looks back over the backfill window again and appends nothing it already has.
 - `rest.json` holds the ETag and body of each cached REST response, so that a repeated request can be made
   conditional; GitHub answers an unchanged resource with `304 Not Modified`, which costs no rate limit. An ETag only
   matches for the token it was given to.
-- `graphql.json` holds GraphQL responses that are reused until they expire, such as the repositories of an
-  organization.
-- `state.json` holds the progress of the scan per repository: the ETag and a digest of its newest workflow run, when it
-  was last checked, the newest run seen of each workflow, and the runs that had not finished when last seen.
+- `state.json` holds the progress of the scan per repository: its node ID, which a rename does not change, the ETag and
+  a digest of its newest workflow run, when it was last checked, the newest run seen of each workflow, and the runs to
+  look up again, with when each was first left for later.
+
+What a name leads to is not cached: names are reused, and a repository's runs must not be recorded as another's.
 """
 
-import datetime
 import json
 import pathlib
 import typing
 
 JSON = typing.Any
 
-_FILES = ("rest", "graphql", "state")
+_FILES = ("rest", "state")
 
 
 def _repository_of(url: str, /) -> str:
@@ -36,7 +36,6 @@ class Cache:
     def __init__(self, directory: pathlib.Path | None = None) -> None:
         self.directory = directory
         self.rest: dict[str, dict[str, JSON]] = {}
-        self.graphql: dict[str, dict[str, JSON]] = {}
         self.state: dict[str, dict[str, JSON]] = {}
         if directory is None:
             return
@@ -61,6 +60,7 @@ class Cache:
     def repository_state(self, repository: str, /) -> dict[str, JSON]:
         """Return the mutable progress record of a repository, creating an empty one if there is none."""
         empty: dict[str, JSON] = {
+            "id": None,
             "runs_etag": None,
             "runs_digest": None,
             "checked_at": None,
@@ -73,9 +73,10 @@ class Cache:
         """Return when a repository was last checked, or an empty string, which sorts first, if it never was."""
         return (self.state.get(repository) or {}).get("checked_at") or ""
 
-    def forget(self, repository: str, /) -> None:
-        """Drop the progress of a repository, so that it is scanned as if for the first time."""
-        self.state.pop(repository, None)
+    def forget_progress(self, repository: str, /) -> None:
+        """Have a repository scanned as if for the first time, but for the runs left for later and since when."""
+        pending = self.state.pop(repository)["pending"]
+        self.repository_state(repository)["pending"] = pending
 
     def rename(self, old: str, new: str, /) -> None:
         """Carry the progress of a repository over to its new name, unless that name already has some."""
@@ -87,22 +88,3 @@ class Cache:
         kept = set(repositories)
         self.state = {repository: state for repository, state in self.state.items() if repository in kept}
         self.rest = {url: entry for url, entry in self.rest.items() if _repository_of(url) in kept}
-
-    def get_graphql(self, key: str, /, *, now: datetime.datetime) -> JSON | None:
-        """Return the cached data of a GraphQL request, or None if there is none or it has expired."""
-        entry = self.graphql.get(key)
-        if entry is None or datetime.datetime.fromisoformat(entry["expires_at"]) <= now:
-            return None
-        return entry["data"]
-
-    def put_graphql(self, key: str, data: JSON, /, *, expires_at: datetime.datetime) -> None:
-        """Cache the data of a GraphQL request until `expires_at`."""
-        self.graphql[key] = {"expires_at": expires_at.isoformat(), "data": data}
-
-    def prune_graphql(self, *, now: datetime.datetime) -> None:
-        """Drop every cached GraphQL response that has expired."""
-        self.graphql = {
-            key: entry
-            for key, entry in self.graphql.items()
-            if datetime.datetime.fromisoformat(entry["expires_at"]) > now
-        }

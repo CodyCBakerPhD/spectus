@@ -152,6 +152,7 @@ def build_record(
         "conclusion": check_suite["conclusion"].lower() if check_suite.get("conclusion") else None,
         "created_at": format_datetime(created_at),
         "updated_at": format_datetime(parse_datetime(node["updatedAt"])),
+        "schedules": [str(schedule) for schedule in schedules] if schedules and node["event"] == "schedule" else None,
         "scheduled_for": format_datetime(due_at) if due_at else None,
         "triggered_at": format_datetime(parse_datetime(triggered_at)) if triggered_at else None,
         "started_at": format_datetime(started_at) if started_at else None,

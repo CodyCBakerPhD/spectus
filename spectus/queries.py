@@ -30,9 +30,17 @@ query ($login: String!, $after: String, $isFork: Boolean) {{
       orderBy: {{field: NAME, direction: ASC}}
     ) {{
       pageInfo {{ hasNextPage endCursor }}
-      nodes {{ nameWithOwner }}
+      nodes {{ id nameWithOwner }}
     }}
   }}
+}}
+"""
+
+# Where repositories known by their node ids are now
+REPOSITORY_NAMES = f"""
+query ($ids: [ID!]!) {{
+  {_RATE_LIMIT}
+  nodes(ids: $ids) {{ ... on Repository {{ nameWithOwner }} }}
 }}
 """
 
@@ -77,7 +85,7 @@ def repositories_query(names: list[str], /) -> tuple[str, dict[str, str]]:
     """
     arguments = ", ".join(f"$owner{index}: String!, $name{index}: String!" for index in range(len(names)))
     fields = "\n".join(
-        f"  r{index}: repository(owner: $owner{index}, name: $name{index}) {{ nameWithOwner }}"
+        f"  r{index}: repository(owner: $owner{index}, name: $name{index}) {{ id nameWithOwner }}"
         for index in range(len(names))
     )
     variables: dict[str, str] = {}

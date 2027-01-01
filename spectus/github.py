@@ -2,16 +2,15 @@
 A small client for the GitHub REST and GraphQL APIs.
 
 REST requests are made conditional whenever an ETag is known for them: GitHub answers an unchanged resource with
-`304 Not Modified`, which does not count against the rate limit. GraphQL requests cannot be made conditional, so those
-whose answer changes slowly are cached for a while instead. Every request is retried on server errors and on GitHub's
-secondary rate limits; running out of the primary rate limit raises `RateLimitError` so a scan can stop and keep what
-it has.
+`304 Not Modified`, which does not count against the rate limit. Every request is retried on server errors, and GitHub's
+secondary rate limits are waited out; one that persists, or running out of the primary rate limit, raises
+`RateLimitError` so a scan can stop and keep what it has.
 """
 
 import dataclasses
 import datetime
-import hashlib
 import http
+import http.client
 import json
 import threading
 import time
@@ -37,19 +36,21 @@ _RATE_LIMIT_GRAPHQL_ERRORS = frozenset({"RATE_LIMIT", "RATE_LIMITED", "graphql_r
 class GitHubError(RuntimeError):
     """A request to GitHub that failed."""
 
-    def __init__(self, message: str, /, *, status: int | None = None) -> None:
+    def __init__(self, message: str, /, *, status: int | None = None, is_unexplained: bool = False) -> None:
         super().__init__(message)
         # None if no response was received
         self.status = status
+        # Whether GraphQL answered with an error that says nothing but that something went wrong
+        self.is_unexplained = is_unexplained
 
     @property
     def is_outage(self) -> bool:
         """Whether GitHub failed to answer, rather than answering that the request cannot be fulfilled."""
-        return self.status is None or self.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR
+        return self.is_unexplained or self.status is None or self.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 class RateLimitError(GitHubError):
-    """The primary rate limit is exhausted; no request will succeed until it resets."""
+    """A rate limit that will not pass soon: the primary one is exhausted, or a secondary one persists."""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -98,7 +99,6 @@ class Usage:
     rest_requests: int = 0
     rest_not_modified: int = 0
     graphql_requests: int = 0
-    graphql_cached: int = 0
     graphql_points: int = 0
     graphql_points_remaining: int | None = None
 
@@ -119,6 +119,15 @@ def _next_link(link_header: str, /) -> str | None:
         if 'rel="next"' in parameters:
             return url.strip().removeprefix("<").removesuffix(">")
     return None
+
+
+def _graphql_errors(response: HttpResponse, /) -> list[JSON]:
+    """List the errors a GraphQL response reports with a status of 200; a REST response has none."""
+    if response.status != http.HTTPStatus.OK or b'"errors"' not in response.body:
+        return []
+    payload = json.loads(response.body)
+    errors = payload.get("errors") if isinstance(payload, dict) else None
+    return errors if isinstance(errors, list) else []
 
 
 class GitHubClient:
@@ -158,41 +167,58 @@ class GitHubClient:
             "User-Agent": "spectus-scan",
             **headers,
         }
-        for attempt in range(retries + 1):
+        failures = waits = 0
+        while True:
             try:
                 response = self._transport(method=method, url=url, headers=headers, body=body)
-            except OSError as exception:
-                if attempt == retries:
-                    message = f"{method} {url} failed: {exception}"
+            # A connection that drops while the response is being read raises an HTTPException
+            except (OSError, http.client.HTTPException) as exception:
+                if failures == retries:
+                    message = f"{method} {url} failed: {exception!r}"
                     raise GitHubError(message) from exception
-                self._sleep(2**attempt)
+                self._sleep(2**failures)
+                failures += 1
                 continue
 
-            wait = self._wait_before_retry(response=response, attempt=attempt)
-            if wait is None or attempt == retries:
+            wait = self._wait_for_rate_limit(response)
+            if wait is not None:
+                if waits == _RETRIES:
+                    message = f"GitHub's secondary rate limit persists after {waits} waits"
+                    raise RateLimitError(message, status=response.status)
+                self._sleep(wait)
+                waits += 1
+            elif failures == retries or not self._may_pass(response):
                 return response
-            self._sleep(wait)
-
-        message = f"{method} {url} failed after {retries} retries"  # pragma: no cover (the loop always returns)
-        raise GitHubError(message)  # pragma: no cover
+            else:
+                self._sleep(2**failures)
+                failures += 1
 
     @staticmethod
-    def _wait_before_retry(*, response: HttpResponse, attempt: int) -> float | None:
-        """Return how long to wait before retrying the request that got this response, or None not to retry."""
-        if response.status in (403, 429):
-            if response.headers.get("x-ratelimit-remaining") == "0":
-                reset = int(response.headers.get("x-ratelimit-reset", "0"))
-                message = f"Rate limit exhausted until {datetime.datetime.fromtimestamp(reset, tz=datetime.UTC)}"
-                raise RateLimitError(message, status=response.status)
-            if "retry-after" in response.headers:
-                return min(float(response.headers["retry-after"]), _LONGEST_WAIT_SECONDS)
-            # Without either header, GitHub asks for a wait of at least a minute
-            if b"secondary rate limit" in response.body.lower():
-                return 60.0
+    def _may_pass(response: HttpResponse, /) -> bool:
+        """Whether a request may succeed when it is repeated: after a server error, or an unexplained GraphQL one."""
+        errors = _graphql_errors(response)
+        is_unexplained = bool(errors) and not any(error.get("type") for error in errors)
+        if response.headers.get("x-ratelimit-remaining") == "0":
+            return False
+        return is_unexplained or response.status >= http.HTTPStatus.INTERNAL_SERVER_ERROR
+
+    @staticmethod
+    def _wait_for_rate_limit(response: HttpResponse, /) -> float | None:
+        """Return how long a secondary rate limit asks to wait, or None if this response is not about one."""
+        is_refusal = response.status in (http.HTTPStatus.FORBIDDEN, http.HTTPStatus.TOO_MANY_REQUESTS)
+        if is_refusal and response.headers.get("x-ratelimit-remaining") == "0":
+            reset = int(response.headers.get("x-ratelimit-reset", "0"))
+            message = f"Rate limit exhausted until {datetime.datetime.fromtimestamp(reset, tz=datetime.UTC)}"
+            raise RateLimitError(message, status=response.status)
+
+        # GraphQL answers this with a 200, too. Only its errors count: the data can hold anything, these words included.
+        is_limited = any(
+            "secondary rate limit" in str(error.get("message")).lower() for error in _graphql_errors(response)
+        ) or (is_refusal and ("retry-after" in response.headers or b"secondary rate limit" in response.body.lower()))
+        if not is_limited:
             return None
-        if response.status >= 500:
-            return float(2**attempt)
-        return None
+        # Without the header, GitHub asks for a wait of at least a minute
+        return min(float(response.headers.get("retry-after", "60")), _LONGEST_WAIT_SECONDS)
 
     def rest(self, path_or_url: str, /, *, etag: str | None = None) -> RestResult:
         """
@@ -248,30 +274,19 @@ class GitHubClient:
         /,
         variables: dict[str, JSON] | None = None,
         *,
-        cache_for: datetime.timedelta | None = None,
         retries: int = _RETRIES,
     ) -> JSON:
         """
         Run a GraphQL query and return its data.
 
-        With `cache_for`, an identical query made again within that time is answered from the cache. Errors about
-        nodes that do not exist are tolerated, leaving those nodes null in the data; any other error raises. A query
-        that could be split instead of repeated is better given few `retries`.
+        Errors about nodes that do not exist are tolerated, leaving those nodes null in the data; any other error
+        raises. A query that could be split instead of repeated is better given few `retries`.
         """
-        variables = variables or {}
-        key = hashlib.sha256(json.dumps([query, variables], sort_keys=True).encode()).hexdigest()
-        now = self._now()
-        if cache_for is not None:
-            cached = self._cache.get_graphql(key, now=now)
-            if cached is not None:
-                self.usage.graphql_cached += 1
-                return cached
-
         response = self._send(
             method="POST",
             url=GRAPHQL_URL,
             headers={"Content-Type": "application/json"},
-            body=json.dumps({"query": query, "variables": variables}).encode(),
+            body=json.dumps({"query": query, "variables": variables or {}}).encode(),
             retries=retries,
         )
         self.usage.graphql_requests += 1
@@ -290,11 +305,10 @@ class GitHubClient:
         data = payload.get("data")
         if fatal or data is None:
             message = f"GraphQL query failed: {json.dumps(fatal or errors)[:1000]}"
-            raise GitHubError(message, status=response.status)
+            is_unexplained = not any(error.get("type") for error in fatal)
+            raise GitHubError(message, status=response.status, is_unexplained=is_unexplained)
 
         rate_limit = data.get("rateLimit") or {}
         self.usage.graphql_points += rate_limit.get("cost", 0)
         self.usage.graphql_points_remaining = rate_limit.get("remaining", self.usage.graphql_points_remaining)
-        if cache_for is not None:
-            self._cache.put_graphql(key, data, expires_at=now + cache_for)
         return data

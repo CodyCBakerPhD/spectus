@@ -62,6 +62,7 @@ def test_build_record_summarizes_a_finished_run():
         "conclusion": "failure",
         "created_at": "2026-10-01T09:59:59Z",
         "updated_at": "2026-10-01T10:05:12Z",
+        "schedules": None,
         "scheduled_for": None,
         "triggered_at": "2026-10-01T09:59:59Z",
         "started_at": "2026-10-01T10:00:10Z",
@@ -174,6 +175,7 @@ def test_only_a_scheduled_run_has_a_time_it_was_due():
     hourly = (Schedule(cron="17 * * * *"),)
     record = build_record(node(), schedules=hourly)
     assert record["scheduled_for"] == "2026-10-01T09:17:00Z"
+    assert record["schedules"] == ["17 * * * *"]
     validate_record(record)
     assert build_record(node() | {"event": "push"}, schedules=hourly)["scheduled_for"] is None
 

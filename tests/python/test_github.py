@@ -1,5 +1,5 @@
-import datetime
 import email.message
+import http.client
 import io
 import json
 import pathlib
@@ -136,6 +136,53 @@ def test_secondary_rate_limits_without_a_wait_are_given_a_minute():
     assert sleeps == [60]
 
 
+SECONDARY_LIMIT = {"errors": [{"message": "You have exceeded a secondary rate limit"}]}
+
+
+def test_graphql_waits_out_a_secondary_rate_limit_answered_with_200():
+    transport = ScriptedTransport(ok(SECONDARY_LIMIT, **{"retry-after": "45"}), ok({"data": {"x": 1}}))
+    client, sleeps = client_for(transport)
+    # Waiting is not one of the retries, which are for failures
+    assert client.graphql("query { x }", retries=0) == {"x": 1}
+    assert sleeps == [45]
+
+
+@pytest.mark.parametrize("response", [ok(SECONDARY_LIMIT), status(403, **{"retry-after": "60"})])
+def test_a_secondary_rate_limit_that_persists_raises(response):
+    client, sleeps = client_for(ScriptedTransport(*[response] * 9))
+    with pytest.raises(RateLimitError, match="secondary rate limit persists"):
+        client.graphql("query { x }", retries=1)
+    assert sleeps == [60] * 4
+
+
+def test_data_that_mentions_a_secondary_rate_limit_is_not_one():
+    data = {"f0": {"object": {"text": "# waits out the secondary rate limit"}}}
+    client, sleeps = client_for(ScriptedTransport(ok({"data": data}), ok(["secondary rate limit"])))
+    assert client.graphql("query { f0 }") == data
+    assert client.rest("/x").data == ["secondary rate limit"]
+    assert sleeps == []
+
+
+@pytest.mark.parametrize(
+    ("error", "is_outage"),
+    [({"message": "Something went wrong"}, True), ({"type": "FORBIDDEN", "message": "No access"}, False)],
+)
+def test_an_error_without_an_explanation_counts_as_an_outage(error, is_outage):
+    client, sleeps = client_for(ScriptedTransport(*[ok({"data": None, "errors": [error]})] * 2))
+    with pytest.raises(GitHubError) as raised:
+        client.graphql("query { x }", retries=1)
+    assert raised.value.is_outage is is_outage
+    # And is worth another attempt, like a server error
+    assert sleeps == ([1] if is_outage else [])
+
+
+def test_responses_cut_off_partway_are_retried():
+    transport = ScriptedTransport(http.client.IncompleteRead(b"{"), ok({"done": True}))
+    client, sleeps = client_for(transport)
+    assert client.rest("/x").data == {"done": True}
+    assert sleeps == [1]
+
+
 def test_an_exhausted_rate_limit_raises():
     transport = ScriptedTransport(status(403, **{"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1792332000"}))
     client, _ = client_for(transport)
@@ -162,29 +209,6 @@ def test_graphql_returns_data_and_tracks_points():
     assert (client.usage.graphql_points, client.usage.graphql_points_remaining) == (3, 4990)
 
 
-def test_graphql_responses_are_cached_when_asked(tmp_path: pathlib.Path):
-    cache = Cache(tmp_path)
-    transport = ScriptedTransport(ok({"data": {"x": 1}}), ok({"data": {"x": 2}}))
-    client, _ = client_for(transport, cache)
-    hour = datetime.timedelta(hours=1)
-    assert client.graphql("query { x }", cache_for=hour) == {"x": 1}
-    assert client.graphql("query { x }", cache_for=hour) == {"x": 1}
-    assert client.graphql("query { x }", {"different": True}, cache_for=hour) == {"x": 2}
-    assert client.usage.graphql_cached == 1
-    assert len(transport.requests) == 2
-
-
-def test_expired_graphql_responses_are_fetched_again():
-    cache = Cache()
-    transport = ScriptedTransport(ok({"data": {"x": 1}}), ok({"data": {"x": 2}}))
-    client, _ = client_for(transport, cache)
-    client.graphql("query { x }", cache_for=datetime.timedelta(seconds=-1))
-    assert client.graphql("query { x }", cache_for=datetime.timedelta(hours=1)) == {"x": 2}
-
-    cache.prune_graphql(now=datetime.datetime.now(tz=datetime.UTC) + datetime.timedelta(hours=2))
-    assert cache.graphql == {}
-
-
 def test_graphql_tolerates_missing_nodes():
     errors = [{"type": "NOT_FOUND", "message": "Could not resolve to a node"}]
     transport = ScriptedTransport(ok({"data": {"nodes": [None, {"id": "b"}]}, "errors": errors}))
@@ -193,7 +217,7 @@ def test_graphql_tolerates_missing_nodes():
 
 
 def test_graphql_raises_on_other_errors():
-    transport = ScriptedTransport(ok({"data": None, "errors": [{"message": "Parse error"}]}))
+    transport = ScriptedTransport(ok({"data": None, "errors": [{"type": "UNDEFINED", "message": "Parse error"}]}))
     client, _ = client_for(transport)
     with pytest.raises(GitHubError, match="Parse error"):
         client.graphql("query {")
