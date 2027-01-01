@@ -15,19 +15,20 @@ It shows, for every configured repository or for one owner or repository at a ti
 - each workflow's latest run, with its success rate and median duration, failing workflows first;
 - a grid of whether each repository (or, for one repository, each workflow) passed each day or week, in red as soon as any run failed;
 - the spread of each workflow's run durations (or as a table);
-- how many runs there are at once over the course of an hour, a day, or a week, in a lane per organization, repository, or workflow, to find better times for scheduled ones (or, as a table, when each workflow is due, how late it is triggered, and how long it waits to start).
+- how many jobs there are at once over the course of an hour, a day, or a week, in a lane per organization, repository, or workflow, to find better times for scheduled ones (or, as a table, when each workflow is due, how late it is triggered, and how long it waits to start).
 
 Every setting is kept in the URL, so a view can be linked to.
 
 ### Run timing
 
 Every run of the period is laid over one hour, day, or week (UTC).
-A bar is the most runs there were at one moment within its slot, averaged over those hours, days, or weeks: in progress on a schedule, in progress otherwise, or still waiting to start.
-Runs are counted, not their jobs, of which one run can have many.
+A bar is the most jobs there were at one moment within its slot, averaged over those hours, days, or weeks: of runs in progress on a schedule, in progress otherwise, or still waiting to start.
+Jobs are what GitHub limits the number of.
+A run counts for the most jobs it had in progress at one moment, for as long as it waited and lasted, so the numbers are an upper bound.
 A mark above the bars is when a workflow's `cron` is due, and hovering over a slot names the workflows in it.
 
 In the table, a run is triggered late by the time from when it was due to when GitHub created it, and waits from then until its first job starts.
-"Org runs alongside" is how many other runs of the same organization are in progress during one of the workflow's own, on average.
+"Org jobs alongside" is how many jobs of other runs of the same organization are in progress during one of the workflow's own, on average.
 
 ## Data
 

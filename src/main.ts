@@ -689,7 +689,15 @@ function render_tables() {
                 render: (row) => format_duration(row.median_duration),
             },
             {
-                label: "Org runs alongside",
+                label: "Jobs (at once)",
+                sort_value: (row) => row.median_jobs,
+                render: (row) =>
+                    row.median_jobs === null || row.median_concurrent_jobs === null
+                        ? "—"
+                        : `${format_average(row.median_jobs)} (${format_average(row.median_concurrent_jobs)})`,
+            },
+            {
+                label: "Org jobs alongside",
                 sort_value: (row) => row.alongside,
                 render: (row) => format_average(row.alongside),
             },

@@ -307,14 +307,14 @@ describe("controls", () => {
         await load_page();
         const lanes = () => last_plot("timing_plot").layout.annotations.map((annotation: any) => annotation.text);
         expect(lanes()).toEqual(["sample-lab", "sample-org"]);
-        expect(last_plot("timing_plot").layout.title.text).toBe("Runs at once by time of day (UTC)");
+        expect(last_plot("timing_plot").layout.title.text).toBe("Jobs at once by time of day (UTC)");
 
         choose("lanes", "repository");
         choose("span", "week");
         await settle();
         expect(window.location.search).toBe("?lanes=repository&span=week");
         expect(lanes()).toHaveLength(5);
-        expect(last_plot("timing_plot").layout.title.text).toBe("Runs at once by time of the week (UTC)");
+        expect(last_plot("timing_plot").layout.title.text).toBe("Jobs at once by time of the week (UTC)");
         choose("lanes", "none");
         await settle();
         expect(lanes()).toEqual(["All runs"]);
@@ -330,13 +330,15 @@ describe("controls", () => {
             "Waited to start",
             "Longest wait",
             "Took",
-            "Org runs alongside",
+            "Jobs (at once)",
+            "Org jobs alongside",
             "Runs",
         ]);
         const rows = table_rows("timing_table");
         expect(rows).toHaveLength(9);
         expect(rows.find((row) => row[1] === "Collect")![2]).toBe("00:00, 18:00");
         expect(rows.find((row) => row[1] === "CI")!.slice(2, 4)).toEqual(["—", "—"]);
+        expect(rows.find((row) => row[1] === "CI")![7]).toBe("4 (2)");
         // The lanes and the span are the plot's
         expect(by_id("timing_lanes").style.display).toBe("none");
         choose("timing_view", "plot");

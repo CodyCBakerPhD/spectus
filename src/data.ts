@@ -27,6 +27,9 @@ export interface WorkflowRun {
     started_at: string | null;
     completed_at: string | null;
     duration_seconds: number | null;
+    /** How many jobs its latest attempt ran, and the most of them in progress at one moment. */
+    job_count: number | null;
+    max_concurrent_jobs: number | null;
     head_branch: string | null;
     head_sha: string;
     actor: string | null;

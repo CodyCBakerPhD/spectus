@@ -330,7 +330,7 @@ function slot_hover(lane: TimingLane, index: number, span: Span): string {
     else {
         const average = slot.scheduled + slot.other + slot.waiting;
         lines.push(
-            `${format_average(average)} at once on average, ${format_count(slot.most)} at the busiest`,
+            `${format_average(average)} jobs at once on average, ${format_count(slot.most)} at the busiest`,
             `${format_average(slot.scheduled)} scheduled, ${format_average(slot.other)} triggered otherwise, ` +
                 `${format_average(slot.waiting)} waiting to start`,
             ...slot.busiest.map(
@@ -360,7 +360,7 @@ export function round_up(value: number): number {
 }
 
 /**
- * How many runs there are at once over the course of an hour, a day, or a week: a lane per organization, repository, or
+ * How many jobs there are at once over the course of an hour, a day, or a week: a lane per organization, repository, or
  * workflow, all to the same scale, with a mark wherever a workflow's schedule is due.  Scheduled runs, which are the
  * ones that can be moved, stand out from those they share the time with, and so do runs still waiting to start.
  */
@@ -436,7 +436,7 @@ export function timing_figure(timing: Timing, lanes: Lanes, theme: Theme, plot_w
         ? `, busiest ${count} of ${format_count(count + timing.hidden_lanes)} ${LANE_NAMES[lanes]}`
         : "";
     const layout: Partial<Layout> = {
-        ...base_layout(theme, `Runs at once ${SPAN_TITLES[timing.span]}${shown}`, plot_width),
+        ...base_layout(theme, `Jobs at once ${SPAN_TITLES[timing.span]}${shown}`, plot_width),
         height: plot_height + (narrow ? 84 + 130 : 84 + 48),
         margin: { l: 64, r: 24, t: 84, b: narrow ? 130 : 48 },
         barmode: "stack",

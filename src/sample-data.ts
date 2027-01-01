@@ -36,6 +36,8 @@ interface SampleWorkflow {
     events: string[];
     failure: number;
     minutes: number;
+    /** How many jobs each run has, and how many of them at once; one unless said otherwise. */
+    jobs?: [count: number, at_once: number];
     failing_since?: number;
     /** When its scheduled runs start, in minutes of the day (UTC). */
     cron?: number[];
@@ -55,6 +57,7 @@ const WORKFLOWS: SampleWorkflow[] = [
         events: ["push", "pull_request"],
         failure: 0.08,
         minutes: 6,
+        jobs: [7, 6],
     },
     {
         repository: "sample-lab/pipeline",
@@ -95,6 +98,7 @@ const WORKFLOWS: SampleWorkflow[] = [
         cron: [0],
         failure: 0.2,
         minutes: 18,
+        jobs: [12, 9],
     },
     {
         repository: "sample-org/command-line",
@@ -113,6 +117,7 @@ const WORKFLOWS: SampleWorkflow[] = [
         events: ["push", "pull_request"],
         failure: 0.1,
         minutes: 12,
+        jobs: [4, 2],
     },
     {
         repository: "sample-org/api-server",
@@ -123,6 +128,7 @@ const WORKFLOWS: SampleWorkflow[] = [
         cron: [0],
         failure: 0.1,
         minutes: 40,
+        jobs: [5, 5],
         failing_since: 5,
     },
     {
@@ -199,6 +205,8 @@ function generate_runs(): WorkflowRun[] {
                     started_at: timed ? iso(started) : null,
                     completed_at: timed ? iso(completed) : null,
                     duration_seconds: timed ? seconds : null,
+                    job_count: timed ? (workflow.jobs?.[0] ?? 1) : 0,
+                    max_concurrent_jobs: timed ? (workflow.jobs?.[1] ?? 1) : 0,
                     head_branch: event === "pull_request" ? `feature-${run_number % 7}` : "main",
                     head_sha: id.toString(16).padStart(40, "0").slice(-40),
                     actor: event === "schedule" ? null : `sample-user-${(run_number % 3) + 1}`,

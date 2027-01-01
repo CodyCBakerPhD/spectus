@@ -31,7 +31,8 @@ class Run:
     branch: str | None = "main"
     sha: str = "0" * 40
     actor: str | None = "octocat"
-    jobs: list[tuple[str | None, str | None]] = dataclasses.field(default_factory=list)
+    # When each job started and completed; a third item is its conclusion, where it is not success
+    jobs: list[tuple] = dataclasses.field(default_factory=list)
     attempt: int = 1
     attempt_started_at: str | None = None
 
@@ -305,6 +306,7 @@ class FakeGitHub:
         run = runs.get(node_id)
         if run is None:
             return None
+        url = f"https://github.com/{run.workflow.repository.name_with_owner}/actions/runs/{run.database_id}"
         return {
             "id": run.node_id,
             "databaseId": run.database_id,
@@ -313,7 +315,7 @@ class FakeGitHub:
             "event": run.event,
             "createdAt": run.created_at,
             "updatedAt": run.updated_at,
-            "url": f"https://github.com/{run.workflow.repository.name_with_owner}/actions/runs/{run.database_id}",
+            "url": url,
             "file": {"path": run.workflow.path},
             "workflow": {"name": run.workflow.name},
             "checkSuite": {
@@ -324,7 +326,16 @@ class FakeGitHub:
                 "creator": {"login": run.actor} if run.actor else None,
                 "repository": {"nameWithOwner": run.workflow.repository.name_with_owner},
                 "checkRuns": {
-                    "nodes": [{"startedAt": started, "completedAt": completed} for started, completed in run.jobs],
+                    "totalCount": len(run.jobs),
+                    "nodes": [
+                        {
+                            "conclusion": conclusion[0] if conclusion else "SUCCESS",
+                            "startedAt": started,
+                            "completedAt": completed,
+                            "detailsUrl": f"{url}/job/{index}",
+                        }
+                        for index, (started, completed, *conclusion) in enumerate(run.jobs)
+                    ],
                 },
             },
         }

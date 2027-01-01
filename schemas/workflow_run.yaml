@@ -42,6 +42,8 @@ classes:
       - started_at
       - completed_at
       - duration_seconds
+      - job_count
+      - max_concurrent_jobs
       - head_branch
       - head_sha
       - actor
@@ -104,6 +106,14 @@ slots:
     range: datetime
   duration_seconds:
     description: The whole seconds from `started_at` to `completed_at`.
+    range: integer
+    minimum_value: 0
+  job_count:
+    description: How many jobs the latest attempt of the run ran, skipped ones and ones carried over from an earlier attempt left out; null if that is not known.
+    range: integer
+    minimum_value: 0
+  max_concurrent_jobs:
+    description: The most jobs of the latest attempt that were in progress at one moment, of its first 100; null if that is not known.
     range: integer
     minimum_value: 0
   head_branch:

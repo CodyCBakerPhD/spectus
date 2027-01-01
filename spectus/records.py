@@ -7,6 +7,7 @@ whose only key is the minute the run was created (UTC, `YYYY-MM-DDTHH:MM`). The 
 
 import datetime
 import functools
+import itertools
 import json
 import pathlib
 import typing
@@ -67,6 +68,34 @@ def from_line(line: str, /) -> Record:
     return typing.cast("Record", record)
 
 
+def _jobs_of(node: JSON, /) -> tuple[list[JSON], int]:
+    """
+    List the jobs of a run from the `RUN_DETAILS` query, along with how many more there are than it returned.
+
+    Whatever reports a check with the token of a workflow, such as a summary of test results, has it listed among the
+    jobs of that workflow's run, or of another run of the same commit. Only a job's address names the run.
+    """
+    check_runs = node["checkSuite"].get("checkRuns") or {}
+    listed = [check_run for check_run in check_runs.get("nodes") or [] if check_run]
+    address = f"/actions/runs/{node['databaseId']}/job/"
+    jobs = [check_run for check_run in listed if address in (check_run.get("detailsUrl") or "")]
+    return jobs, max(0, check_runs.get("totalCount", 0) - len(listed))
+
+
+def _most_at_once(jobs: list[JSON], /) -> int:
+    """Return the most jobs that were in progress at one moment."""
+    timed = [job for job in jobs if job.get("startedAt") and job.get("completedAt")]
+    starts = [(parse_datetime(job["startedAt"]), 1) for job in timed]
+    # One that took no time was still there, for the second that times are told to
+    shortest = datetime.timedelta(seconds=1)
+    ends = [
+        (max(parse_datetime(job["completedAt"]), start + shortest), -1)
+        for job, (start, _) in zip(timed, starts, strict=True)
+    ]
+    # Where one ends as another starts, the end sorts first and the two do not overlap
+    return max(itertools.accumulate(step for _, step in sorted(starts + ends)), default=0)
+
+
 def build_record(
     node: JSON,
     /,
@@ -93,15 +122,16 @@ def build_record(
     due_at = last_due(schedules, created_at) if node["event"] == "schedule" else None
     triggered_at = node["createdAt"] if node["runAttempt"] == 1 else attempt_started_at
     check_suite = node["checkSuite"]
-    check_runs = [run for run in (check_suite.get("checkRuns") or {}).get("nodes") or [] if run]
+    jobs, beyond = _jobs_of(node)
     if attempt_started_at is not None:
         attempt_start = parse_datetime(attempt_started_at)
-        check_runs = [
-            run for run in check_runs if run.get("startedAt") and parse_datetime(run["startedAt"]) >= attempt_start
-        ]
-    start_is_known = node["runAttempt"] == 1 or attempt_started_at is not None
-    started = [parse_datetime(run["startedAt"]) for run in check_runs if start_is_known and run.get("startedAt")]
-    completed = [parse_datetime(run["completedAt"]) for run in check_runs if run.get("completedAt")]
+        jobs = [job for job in jobs if job.get("startedAt") and parse_datetime(job["startedAt"]) >= attempt_start]
+    attempt_is_known = node["runAttempt"] == 1 or attempt_started_at is not None
+    ran = [job for job in jobs if job.get("conclusion") != "SKIPPED"]
+    # A skipped job is over as soon as it is looked at, so it says nothing of how long the others waited
+    timed = ran or jobs
+    started = [parse_datetime(job["startedAt"]) for job in timed if attempt_is_known and job.get("startedAt")]
+    completed = [parse_datetime(job["completedAt"]) for job in timed if job.get("completedAt")]
 
     status = check_suite["status"].lower()
     started_at = min(started) if started else None
@@ -127,6 +157,8 @@ def build_record(
         "started_at": format_datetime(started_at) if started_at else None,
         "completed_at": format_datetime(completed_at) if completed_at else None,
         "duration_seconds": duration_seconds,
+        "job_count": len(ran) + beyond if attempt_is_known else None,
+        "max_concurrent_jobs": _most_at_once(ran) if attempt_is_known else None,
         "head_branch": (check_suite.get("branch") or {}).get("name"),
         "head_sha": check_suite["commit"]["oid"],
         "actor": (check_suite.get("creator") or {}).get("login"),

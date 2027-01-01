@@ -24,6 +24,8 @@ function run(triggered: string, started: string, completed: string, fields: Part
         started_at: started,
         completed_at: completed,
         duration_seconds: (Date.parse(completed) - Date.parse(started)) / 1000,
+        job_count: 1,
+        max_concurrent_jobs: 1,
         head_branch: "main",
         head_sha: "0".repeat(40),
         actor: "octocat",
@@ -66,6 +68,21 @@ describe("run_timing", () => {
         expect(lane.slots[0]).toMatchObject({ scheduled: 1, other: 1, waiting: 1, most: 3 });
         expect(lane.slots[1]).toMatchObject({ scheduled: 0, other: 0, waiting: 1, most: 1 });
         expect(lane.slots[2]).toMatchObject({ other: 1, waiting: 0 });
+    });
+
+    it("counts a run for the most jobs it had at once, and for one if that is not known", () => {
+        const matrix = run("2026-10-12T00:00:00Z", "2026-10-12T00:10:00Z", "2026-10-12T00:20:00Z", {
+            job_count: 12,
+            max_concurrent_jobs: 8,
+        });
+        const unknown = run("2026-10-12T00:10:00Z", "2026-10-12T00:10:00Z", "2026-10-12T00:15:00Z", {
+            job_count: null,
+            max_concurrent_jobs: null,
+        });
+        const [lane] = run_timing([matrix, unknown], START, new Date("2026-10-13T00:00:00Z"), "day", "none").lanes;
+        expect(lane.runs).toBe(2);
+        expect(lane.slots[0]).toMatchObject({ other: 0, waiting: 8, most: 8 });
+        expect(lane.slots[1]).toMatchObject({ other: 9, waiting: 0, most: 9 });
     });
 
     it("marks when workflows are due, and how late they usually are", () => {
@@ -210,9 +227,23 @@ describe("workflow_timings", () => {
         });
     });
 
-    it("averages how many runs of the same organization are in progress alongside", () => {
+    it("says how many jobs its runs have, where that is known", () => {
+        const times = ["2026-10-12T00:00:00Z", "2026-10-12T00:00:00Z", "2026-10-12T00:05:00Z"] as const;
+        const with_jobs = (job_count: number | null, max_concurrent_jobs: number | null) =>
+            run(...times, { job_count, max_concurrent_jobs });
+        expect(workflow_timings([with_jobs(12, 8), with_jobs(4, 2), with_jobs(null, null)])[0]).toMatchObject({
+            median_jobs: 8,
+            median_concurrent_jobs: 5,
+        });
+        expect(workflow_timings([with_jobs(null, null)])[0].median_jobs).toBeNull();
+    });
+
+    it("averages how many jobs of the same organization are in progress alongside", () => {
         const at = (repository: string, from: string, to: string) =>
-            run(`2026-10-12T${from}:00Z`, `2026-10-12T${from}:00Z`, `2026-10-12T${to}:00Z`, { repository });
+            run(`2026-10-12T${from}:00Z`, `2026-10-12T${from}:00Z`, `2026-10-12T${to}:00Z`, {
+                repository,
+                max_concurrent_jobs: repository === "con/c" ? 4 : 1,
+            });
         const timings = workflow_timings([
             at("con/a", "00:00", "00:10"),
             at("con/b", "00:05", "00:15"),
@@ -220,8 +251,8 @@ describe("workflow_timings", () => {
             at("dandi/d", "00:00", "00:20"),
         ]);
         expect(Object.fromEntries(timings.map((row) => [row.repository, row.alongside]))).toEqual({
-            "con/a": 1.5,
-            "con/b": 1.5,
+            "con/a": 4.5,
+            "con/b": 4.5,
             "con/c": 1,
             "dandi/d": 0,
         });

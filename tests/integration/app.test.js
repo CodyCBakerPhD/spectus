@@ -58,7 +58,7 @@ test.describe("Spectus workflow runs page", () => {
         await expect(page.locator("#over_time_plot .gtitle")).toHaveText("Runs per day");
         await expect(page.locator("#grid_plot .gtitle")).toHaveText("Status per day");
         await expect(page.locator("#durations_plot .gtitle")).toHaveText("Run duration per workflow");
-        await expect(page.locator("#timing_plot .gtitle")).toHaveText("Runs at once by time of day (UTC)");
+        await expect(page.locator("#timing_plot .gtitle")).toHaveText("Jobs at once by time of day (UTC)");
         await expect(page.locator("#status_table tbody tr")).toHaveCount(9);
         await expect(page.locator("#totals td").first()).not.toHaveText("0");
         await expect(page.locator("#data_status")).toHaveText(

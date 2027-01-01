@@ -6,6 +6,19 @@ from spectus.records import build_record, from_line, identity, minute_key, month
 from spectus.schedules import Schedule
 
 
+def job(started: str | None, completed: str | None, conclusion: str = "SUCCESS", run_id: int = 123) -> dict:
+    return {
+        "conclusion": conclusion,
+        "startedAt": started and f"2026-10-{started}Z",
+        "completedAt": completed and f"2026-10-{completed}Z",
+        "detailsUrl": f"https://github.com/con/spectus/actions/runs/{run_id}/job/1",
+    }
+
+
+def jobs(*nodes: dict, total: int | None = None) -> dict:
+    return {"totalCount": len(nodes) if total is None else total, "nodes": list(nodes)}
+
+
 def node(**check_suite_overrides):
     check_suite = {
         "status": "COMPLETED",
@@ -14,13 +27,11 @@ def node(**check_suite_overrides):
         "commit": {"oid": "a" * 40},
         "creator": {"login": "octocat"},
         "repository": {"nameWithOwner": "con/spectus"},
-        "checkRuns": {
-            "nodes": [
-                {"startedAt": "2026-10-01T10:00:30Z", "completedAt": "2026-10-01T10:03:00Z"},
-                {"startedAt": "2026-10-01T10:00:10Z", "completedAt": "2026-10-01T10:05:10Z"},
-                {"startedAt": None, "completedAt": None},
-            ],
-        },
+        "checkRuns": jobs(
+            job("01T10:00:30", "01T10:03:00"),
+            job("01T10:00:10", "01T10:05:10"),
+            job(None, None),
+        ),
         **check_suite_overrides,
     }
     return {
@@ -56,6 +67,8 @@ def test_build_record_summarizes_a_finished_run():
         "started_at": "2026-10-01T10:00:10Z",
         "completed_at": "2026-10-01T10:05:10Z",
         "duration_seconds": 300,
+        "job_count": 3,
+        "max_concurrent_jobs": 2,
         "head_branch": "main",
         "head_sha": "a" * 40,
         "actor": "octocat",
@@ -64,22 +77,23 @@ def test_build_record_summarizes_a_finished_run():
 
 
 def test_build_record_leaves_unknowns_null():
-    record = build_record(node(branch=None, creator=None, checkRuns={"nodes": []}) | {"file": None})
+    record = build_record(node(branch=None, creator=None, checkRuns=jobs()) | {"file": None})
     assert record["head_branch"] is None
     assert record["actor"] is None
     assert record["workflow_path"] is None
     assert record["started_at"] is None
     assert record["completed_at"] is None
     assert record["duration_seconds"] is None
+    assert (record["job_count"], record["max_concurrent_jobs"]) == (0, 0)
     validate_record(record)
 
 
-CARRIED_OVER = {"startedAt": "2026-10-01T10:00:20Z", "completedAt": "2026-10-01T10:04:00Z"}
-RERUN = {"startedAt": "2026-10-03T08:00:10Z", "completedAt": "2026-10-03T08:04:55Z"}
+CARRIED_OVER = job("01T10:00:20", "01T10:04:00")
+RERUN = job("03T08:00:10", "03T08:04:55")
 
 
 def test_a_partial_rerun_is_timed_by_its_latest_attempt_alone():
-    rerun = node(checkRuns={"nodes": [CARRIED_OVER, RERUN]}) | {"runAttempt": 2}
+    rerun = node(checkRuns=jobs(CARRIED_OVER, RERUN)) | {"runAttempt": 2}
     record = build_record(rerun, attempt_started_at="2026-10-03T08:00:05Z")
     assert record["run_attempt"] == 2
     assert record["created_at"] == "2026-10-01T09:59:59Z"
@@ -87,16 +101,64 @@ def test_a_partial_rerun_is_timed_by_its_latest_attempt_alone():
     assert record["started_at"] == "2026-10-03T08:00:10Z"
     assert record["completed_at"] == "2026-10-03T08:04:55Z"
     assert record["duration_seconds"] == 285
+    assert (record["job_count"], record["max_concurrent_jobs"]) == (1, 1)
     validate_record(record)
 
 
 def test_a_rerun_whose_attempt_is_unknown_has_no_duration():
-    record = build_record(node(checkRuns={"nodes": [CARRIED_OVER, RERUN]}) | {"runAttempt": 2})
+    record = build_record(node(checkRuns=jobs(CARRIED_OVER, RERUN)) | {"runAttempt": 2})
     assert record["triggered_at"] is None
     assert record["started_at"] is None
     assert record["completed_at"] == "2026-10-03T08:04:55Z"
     assert record["duration_seconds"] is None
+    assert (record["job_count"], record["max_concurrent_jobs"]) == (None, None)
     validate_record(record)
+
+
+@pytest.mark.parametrize(
+    ("nodes", "expected"),
+    [
+        # All at the same time, one after the other, and in part
+        ([job("01T10:00:00", "01T10:05:00")] * 20, (20, 20)),
+        ([job("01T10:00:00", "01T10:05:00"), job("01T10:05:00", "01T10:06:00")], (2, 1)),
+        (
+            [job("01T10:00:00", "01T10:05:00"), job("01T10:04:00", "01T10:06:00"), job("01T10:05:30", "01T10:07:00")],
+            (3, 2),
+        ),
+        # Over within the second
+        ([job("01T10:00:00", "01T10:00:00")] * 2, (2, 2)),
+    ],
+)
+def test_jobs_are_counted_and_so_are_those_in_progress_at_once(nodes, expected):
+    record = build_record(node(checkRuns=jobs(*nodes)))
+    assert (record["job_count"], record["max_concurrent_jobs"]) == expected
+
+
+def test_jobs_beyond_those_listed_are_counted():
+    listed = [job("01T10:00:00", "01T10:05:00")] * 100
+    record = build_record(node(checkRuns=jobs(*listed, total=130)))
+    assert (record["job_count"], record["max_concurrent_jobs"]) == (130, 100)
+
+
+def test_skipped_jobs_neither_count_nor_start_the_run():
+    skipped = job("01T10:00:00", "01T10:00:00", "SKIPPED")
+    waited = job("01T10:30:00", "01T10:35:00")
+    record = build_record(node(checkRuns=jobs(skipped, waited)))
+    assert (record["job_count"], record["max_concurrent_jobs"]) == (1, 1)
+    assert record["started_at"] == "2026-10-01T10:30:00Z"
+    assert record["duration_seconds"] == 300
+
+    all_skipped = build_record(node(conclusion="SKIPPED", checkRuns=jobs(skipped)))
+    assert (all_skipped["job_count"], all_skipped["duration_seconds"]) == (0, 0)
+
+
+def test_checks_that_are_not_jobs_of_the_run_are_left_out():
+    report = job("01T12:00:00", "01T12:00:01") | {"detailsUrl": "https://github.com/con/spectus/runs/5"}
+    of_another_run = job("01T13:00:00", "01T13:00:01", run_id=124)
+    without_address = job("01T14:00:00", "01T14:00:01") | {"detailsUrl": None}
+    own = job("01T10:00:00", "01T10:05:00")
+    record = build_record(node(checkRuns=jobs(own, report, of_another_run, without_address)))
+    assert (record["job_count"], record["completed_at"]) == (1, "2026-10-01T10:05:00Z")
 
 
 def test_an_unfinished_run_has_no_conclusion_or_completion():

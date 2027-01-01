@@ -59,7 +59,8 @@ query ($ids: [ID!]!) {{
         creator {{ login }}
         repository {{ nameWithOwner }}
         checkRuns(first: {CHECK_RUNS_PER_RUN}, filterBy: {{checkType: LATEST}}) {{
-          nodes {{ startedAt completedAt }}
+          totalCount
+          nodes {{ conclusion startedAt completedAt detailsUrl }}
         }}
       }}
     }}

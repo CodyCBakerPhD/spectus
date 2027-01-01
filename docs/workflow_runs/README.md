@@ -51,7 +51,7 @@ The `data` branch holds `data/{owner}/{repository}/{YYYYMM}.jsonl`.
 Each line is a JSON object whose only key is the minute the run was created (UTC, `YYYY-MM-DDTHH:MM`), and whose value is one record:
 
 ```json
-{"2026-10-17T09:00":{"id":18000000001,"repository":"con/spectus","workflow_name":"Tests","workflow_path":".github/workflows/tests.yml","run_number":42,"run_attempt":1,"event":"push","status":"completed","conclusion":"success","created_at":"2026-10-17T09:00:12Z","updated_at":"2026-10-17T09:06:40Z","scheduled_for":null,"triggered_at":"2026-10-17T09:00:12Z","started_at":"2026-10-17T09:00:20Z","completed_at":"2026-10-17T09:06:38Z","duration_seconds":378,"head_branch":"main","head_sha":"…","actor":"octocat","url":"https://github.com/con/spectus/actions/runs/18000000001"}}
+{"2026-10-17T09:00":{"id":18000000001,"repository":"con/spectus","workflow_name":"Tests","workflow_path":".github/workflows/tests.yml","run_number":42,"run_attempt":1,"event":"push","status":"completed","conclusion":"success","created_at":"2026-10-17T09:00:12Z","updated_at":"2026-10-17T09:06:40Z","scheduled_for":null,"triggered_at":"2026-10-17T09:00:12Z","started_at":"2026-10-17T09:00:20Z","completed_at":"2026-10-17T09:06:38Z","duration_seconds":378,"job_count":5,"max_concurrent_jobs":3,"head_branch":"main","head_sha":"…","actor":"octocat","url":"https://github.com/con/spectus/actions/runs/18000000001"}}
 ```
 
 A file holds the runs created in its month.
@@ -65,8 +65,9 @@ When a repository is renamed or transferred, its files move to its new name.
 The records in them keep the name the repository had when they were written.
 
 `started_at` and `completed_at` are when the first job of the latest attempt started and its last job finished, and `duration_seconds` is the time between them.
-Jobs that a partial re-run carried over from an earlier attempt are left out.
-They are taken from the run's first 100 jobs.
+`job_count` is how many jobs it ran, and `max_concurrent_jobs` the most of them that were in progress at one moment, which is what counts against GitHub's limits.
+Left out of all of these are jobs that were skipped, jobs that a partial re-run carried over from an earlier attempt, and checks that other tools report on the run.
+Except for `job_count`, they are taken from the run's first 100 jobs.
 
 `triggered_at` is when the latest attempt was triggered: when the run was created, or, for a re-run, when it was re-run.
 From then until `started_at`, the run was waiting to start.

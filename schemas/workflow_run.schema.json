@@ -93,6 +93,22 @@
                     "minimum": 1,
                     "type": "integer"
                 },
+                "job_count": {
+                    "description": "How many jobs the latest attempt of the run ran, skipped ones and ones carried over from an earlier attempt left out; null if that is not known.",
+                    "minimum": 0,
+                    "type": [
+                        "integer",
+                        "null"
+                    ]
+                },
+                "max_concurrent_jobs": {
+                    "description": "The most jobs of the latest attempt that were in progress at one moment, of its first 100; null if that is not known.",
+                    "minimum": 0,
+                    "type": [
+                        "integer",
+                        "null"
+                    ]
+                },
                 "repository": {
                     "description": "The repository the run belongs to, as `owner/name`, by the name it had when the run was recorded.",
                     "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}/[A-Za-z0-9._-]{1,100}$",
@@ -240,6 +256,22 @@
             "description": "The database ID of the run, unique across GitHub.",
             "minimum": 1,
             "type": "integer"
+        },
+        "job_count": {
+            "description": "How many jobs the latest attempt of the run ran, skipped ones and ones carried over from an earlier attempt left out; null if that is not known.",
+            "minimum": 0,
+            "type": [
+                "integer",
+                "null"
+            ]
+        },
+        "max_concurrent_jobs": {
+            "description": "The most jobs of the latest attempt that were in progress at one moment, of its first 100; null if that is not known.",
+            "minimum": 0,
+            "type": [
+                "integer",
+                "null"
+            ]
         },
         "repository": {
             "description": "The repository the run belongs to, as `owner/name`, by the name it had when the run was recorded.",

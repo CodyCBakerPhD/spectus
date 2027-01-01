@@ -39,6 +39,8 @@ function run(fields: Partial<WorkflowRun> = {}): WorkflowRun {
         started_at: "2026-10-15T10:00:10Z",
         completed_at: "2026-10-15T10:05:00Z",
         duration_seconds: 290,
+        job_count: 1,
+        max_concurrent_jobs: 1,
         head_branch: "main",
         head_sha: "0".repeat(40),
         actor: "octocat",

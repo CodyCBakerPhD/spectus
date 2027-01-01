@@ -220,7 +220,7 @@ describe("timing_figure", () => {
         expect(layout.yaxis.ticktext).toEqual(["0", "3"]);
         expect(layout.xaxis.anchor).toBe("y2");
         expect(layout.annotations.map((annotation: any) => annotation.text)).toEqual(["con", "dandi"]);
-        expect(layout.title.text).toBe("Runs at once by time of day (UTC)");
+        expect(layout.title.text).toBe("Jobs at once by time of day (UTC)");
     });
 
     it("marks when workflows are due, each time once", () => {
@@ -239,7 +239,7 @@ describe("timing_figure", () => {
         expect(hover("day", 1)).toEqual([
             "<b>con</b>",
             "00:10–00:20 UTC",
-            "2.8 at once on average, 4 at the busiest",
+            "2.8 jobs at once on average, 4 at the busiest",
             "2 scheduled, 0.5 triggered otherwise, 0.3 waiting to start",
             "con/&lt;b&gt;x&lt;/b&gt; · Tests: 12 runs",
             "con/y · Lint: 1 run",
@@ -263,7 +263,7 @@ describe("timing_figure", () => {
     it("says how many lanes it left out, and grows with those it has", () => {
         const many = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`org-${index}`, {}]));
         const tall = timing_figure(timing("day", many, 3), "organization", LIGHT_THEME, 1000).layout as any;
-        expect(tall.title.text).toBe("Runs at once by time of day (UTC), busiest 12 of 15 organizations");
+        expect(tall.title.text).toBe("Jobs at once by time of day (UTC), busiest 12 of 15 organizations");
         const short = timing_figure(timing("day", { con: {} }), "organization", LIGHT_THEME, 1000).layout;
         expect(tall.height).toBeGreaterThan(short.height!);
     });

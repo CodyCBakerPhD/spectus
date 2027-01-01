@@ -17,7 +17,16 @@ import { SAMPLE_PAGE, waitForPlotsToRender } from "../fixtures/page-mocks.js";
 // The plots' text is masked out of the comparison.  Fonts rasterize differently between machines, and the point here
 // is the marks: whether the bars and cells carrying data are drawn, in the right places, in the right colors.
 
-const MASKED_TEXT = [".gtitle", ".xtick", ".ytick", ".g-xtitle", ".g-ytitle", ".legendtext"];
+const MASKED_TEXT = [
+    ".gtitle",
+    ".xtick",
+    ".ytick",
+    ".y2tick",
+    ".g-xtitle",
+    ".g-ytitle",
+    ".legendtext",
+    ".annotation-text",
+];
 
 // Widths at which each plot, sized at 95% of the viewport, lands on whole pixels; an element straddling the pixel
 // grid is captured a pixel larger than it is, and Playwright rejects a size mismatch without comparing anything.
@@ -99,9 +108,9 @@ for (const viewport of VIEWPORTS) {
                     `${id}-${theme}-${viewport.name}.png`,
                     {
                         mask: MASKED_TEXT.map((selector) => plot.locator(selector)),
-                        // Room for antialiasing to differ between machines, and nowhere near enough to let a plot whose
-                        // marks moved or changed color pass
-                        maxDiffPixelRatio: 0.02,
+                        // Room for antialiasing to differ between machines.  A share of the whole plot, of which the
+                        // marks of a sparse one cover very little: at 0.02, every bar of the timing plot could change
+                        maxDiffPixelRatio: 0.001,
                         animations: "disabled",
                     }
                 );

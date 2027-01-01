@@ -1,6 +1,9 @@
 /**
  * When runs are triggered, wait, and are in progress, laid over one hour, day, or week, to see where scheduled runs
  * pile up and which times are free to move them to.  Times are UTC, as in the `cron` of a workflow's schedule.
+ *
+ * What is added up is jobs, since those are what GitHub limits the number of.  A run counts for the most jobs it had in
+ * progress at one moment, for as long as it waited and lasted, which makes the numbers an upper bound.
  */
 
 import type { WorkflowRun } from "./data.js";
@@ -34,13 +37,13 @@ export interface Due {
 
 export interface TimingSlot {
     /**
-     * The runs in progress or waiting to start at the busiest moment within the slot, averaged over every hour, day,
-     * or week shown: those in progress on a schedule, those in progress otherwise, and those still waiting.
+     * The jobs of the runs there were at the busiest moment within the slot, averaged over every hour, day, or week
+     * shown: of those in progress on a schedule, those in progress otherwise, and those still waiting to start.
      */
     scheduled: number;
     other: number;
     waiting: number;
-    /** The most there ever were at one moment. */
+    /** The most jobs there ever were at one moment. */
     most: number;
     /** The workflows with the most runs within the slot, and how many of their runs that was. */
     busiest: Array<[label: string, runs: number]>;
@@ -63,6 +66,8 @@ export interface Timing {
 
 interface Interval {
     run: WorkflowRun;
+    /** How many jobs it counts for: one, if that is not known. */
+    jobs: number;
     /** When it was triggered; when its first job started, if that is not known or makes no sense. */
     triggered: number;
     start: number;
@@ -75,7 +80,8 @@ function intervals_of(runs: WorkflowRun[]): Interval[] {
         if (duration_of(run) === null || run.started_at === null || run.completed_at === null) return [];
         const start = Date.parse(run.started_at);
         const triggered = run.triggered_at === null ? start : Math.min(Date.parse(run.triggered_at), start);
-        return [{ run, triggered, start, end: Math.max(Date.parse(run.completed_at), start + 1000) }];
+        const jobs = Math.max(1, run.max_concurrent_jobs ?? 1);
+        return [{ run, jobs, triggered, start, end: Math.max(Date.parse(run.completed_at), start + 1000) }];
     });
 }
 
@@ -83,6 +89,7 @@ type State = "scheduled" | "other" | "waiting";
 
 interface Change {
     at: number;
+    jobs: number;
     from: State | null;
     to: State | null;
 }
@@ -90,12 +97,12 @@ interface Change {
 /** The changes of every run's state, in order; where one ends as another begins, the two do not overlap. */
 function changes_of(intervals: Interval[]): Change[] {
     return intervals
-        .flatMap(({ run, triggered, start, end }): Change[] => {
+        .flatMap(({ run, jobs, triggered, start, end }): Change[] => {
             const running = run.event === "schedule" ? "scheduled" : "other";
-            const started: Change = { at: start, from: triggered < start ? "waiting" : null, to: running };
-            const ended: Change = { at: end, from: running, to: null };
+            const started: Change = { at: start, jobs, from: triggered < start ? "waiting" : null, to: running };
+            const ended: Change = { at: end, jobs, from: running, to: null };
             return triggered < start
-                ? [{ at: triggered, from: null, to: "waiting" }, started, ended]
+                ? [{ at: triggered, jobs, from: null, to: "waiting" }, started, ended]
                 : [started, ended];
         })
         .sort((a, b) => a.at - b.at || Number(a.to !== null) - Number(b.to !== null));
@@ -127,9 +134,9 @@ function build_lane(
     const now: Record<State, number> = { scheduled: 0, other: 0, waiting: 0 };
     const total = (states: Record<State, number>) => states.scheduled + states.other + states.waiting;
     const changes = changes_of(intervals);
-    changes.forEach(({ at, from, to }, index) => {
-        if (from) now[from] -= 1;
-        if (to) now[to] += 1;
+    changes.forEach(({ at, jobs, from, to }, index) => {
+        if (from) now[from] -= jobs;
+        if (to) now[to] += jobs;
         const until = changes[index + 1]?.at ?? at;
         if (total(now) === 0 || until === at) return;
         for (let slot = slot_at(at); slot <= slot_at(until - 1); slot++) {
@@ -190,7 +197,7 @@ function build_lane(
 }
 
 /**
- * How many runs there are at once over the course of an hour, a day, or a week, in one lane per organization,
+ * How many jobs there are at once over the course of an hour, a day, or a week, in one lane per organization,
  * repository, or workflow.  The lanes with the most runs are kept, up to `limit`, and are listed by name.
  *
  * Averages are over the time from the first of the runs to the end of the window, since a repository may have been
@@ -270,21 +277,24 @@ export interface WorkflowTiming {
     /** The run that waited the longest. */
     longest_waiting: WorkflowRun | null;
     median_duration: number | null;
-    /** How many other runs of its organization are in progress alongside one of its own, on average. */
+    /** How many jobs its runs usually have, and how many of them at once. */
+    median_jobs: number | null;
+    median_concurrent_jobs: number | null;
+    /** How many jobs of other runs of its organization are in progress alongside one of its own, on average. */
     alongside: number;
 }
 
-/** The number of runs in progress, added up over time up to a start or an end of one of them. */
+/** The number of jobs in progress, added up over time up to a start or an end of one of them. */
 function running_total(intervals: Interval[]): Map<number, number> {
     const totals = new Map<number, number>();
     let in_progress = 0;
     let total = 0;
     let previous = 0;
-    for (const { at, from, to } of changes_of(intervals)) {
+    for (const { at, jobs, from, to } of changes_of(intervals)) {
         total += in_progress * (at - previous);
         previous = at;
-        if (from !== null && from !== "waiting") in_progress -= 1;
-        if (to !== null && to !== "waiting") in_progress += 1;
+        if (from !== null && from !== "waiting") in_progress -= jobs;
+        if (to !== null && to !== "waiting") in_progress += jobs;
         totals.set(at, total);
     }
     return totals;
@@ -314,9 +324,11 @@ export function workflow_timings(runs: WorkflowRun[]): WorkflowTiming[] {
                 .filter(({ run }) => run.triggered_at !== null)
                 .map(({ run, triggered, start }) => ({ run, seconds: (start - triggered) / 1000 }));
             const longest = waits.length ? waits.reduce((a, b) => (b.seconds > a.seconds ? b : a)) : null;
-            const in_progress = intervals.map(
-                ({ start, end }) => (total_at.get(end)! - total_at.get(start)!) / (end - start)
+            // Less the run itself, which is in progress all along
+            const alongside = intervals.map(
+                ({ jobs, start, end }) => (total_at.get(end)! - total_at.get(start)!) / (end - start) - jobs
             );
+            const known = <Value>(values: Array<Value | null>) => values.filter((value) => value !== null);
             timings.push({
                 repository: intervals[0].run.repository,
                 workflow: labels.get(key)!,
@@ -332,8 +344,9 @@ export function workflow_timings(runs: WorkflowRun[]): WorkflowTiming[] {
                 longest_wait: longest?.seconds ?? null,
                 longest_waiting: longest?.run ?? null,
                 median_duration: median(intervals.map(({ run }) => run.duration_seconds!)),
-                // Less the run itself, which is in progress all along
-                alongside: in_progress.reduce((sum, value) => sum + value, 0) / in_progress.length - 1,
+                median_jobs: median(known(intervals.map(({ run }) => run.job_count))),
+                median_concurrent_jobs: median(known(intervals.map(({ run }) => run.max_concurrent_jobs))),
+                alongside: alongside.reduce((sum, value) => sum + value, 0) / alongside.length,
             });
         }
     }
