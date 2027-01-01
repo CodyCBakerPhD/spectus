@@ -7,7 +7,7 @@
  */
 
 import type { Data, Layout } from "plotly.js";
-import { format_count, format_duration, format_percent } from "./format.js";
+import { escape_plot_text, format_count, format_duration, format_percent } from "./format.js";
 import {
     type Aggregation,
     type CellState,
@@ -78,6 +78,8 @@ const FONT = "'Source Sans 3', -apple-system, sans-serif";
 const NARROW_PLOT_WIDTH = 640;
 /** The thickest a bar may be drawn, in pixels; what is left of its slot is air. */
 const MAXIMUM_BAR_WIDTH = 24;
+/** Up to this many runs in the tallest bar, every whole number gets a tick; left to itself, Plotly adds fractions. */
+const MAXIMUM_COUNT_WITH_UNIT_TICKS = 8;
 
 function axis(theme: Theme, title: string) {
     return {
@@ -137,6 +139,11 @@ export function over_time_figure(
         hovertemplate: `%{y:,}<extra>${OUTCOME_LABELS[outcome]}</extra>`,
     }));
     const narrow = plot_width < NARROW_PLOT_WIDTH;
+    const tallest = Math.max(
+        0,
+        ...series.bins.map((_, bin) => OUTCOMES.reduce((sum, outcome) => sum + series.counts[outcome][bin], 0))
+    );
+    const ticks = tallest <= MAXIMUM_COUNT_WITH_UNIT_TICKS ? { dtick: 1, tickformat: "d" } : { tickformat: "~s" };
     // Rounded data-ends; the option is newer than the type definitions
     const layout: Partial<Layout> & { barcornerradius: number } = {
         ...base_layout(theme, `Runs per ${BIN_NAMES[aggregation]}`, plot_width),
@@ -161,7 +168,7 @@ export function over_time_figure(
             hoverformat: BIN_HOVER_FORMATS[aggregation],
             showgrid: false,
         },
-        yaxis: { ...axis(theme, "Runs"), rangemode: "tozero", tickformat: "~s" },
+        yaxis: { ...axis(theme, "Runs"), rangemode: "tozero", ...ticks },
     };
     return { data, layout };
 }
@@ -184,6 +191,7 @@ export function status_grid_figure(
     theme: Theme,
     plot_width: number
 ): Figure {
+    const labels = grid.rows.map(escape_plot_text);
     const colors = cell_colors(theme);
     const steps = CELL_STATES.length;
     // A discrete scale: each state owns an equal band of [0, 1], its own color across the whole band
@@ -195,7 +203,7 @@ export function status_grid_figure(
         {
             type: "heatmap",
             x: grid.bins,
-            y: grid.rows,
+            y: labels,
             z: grid.cells.map((row) => row.map((cell) => CELL_STATES.indexOf(cell.state))),
             zmin: -0.5,
             zmax: steps - 0.5,
@@ -204,7 +212,7 @@ export function status_grid_figure(
             xgap: 2,
             ygap: 2,
             text: grid.cells.map((row, row_index) =>
-                row.map((cell, column) => cell_hover(grid.rows[row_index], grid.bins[column], cell, aggregation))
+                row.map((cell, column) => cell_hover(labels[row_index], grid.bins[column], cell, aggregation))
             ) as unknown as string[],
             hovertemplate: "%{text}<extra></extra>",
         },
@@ -237,7 +245,7 @@ export function durations_figure(
 ): Figure {
     const data: Data[] = groups.map((group) => ({
         type: "box",
-        name: group.label,
+        name: escape_plot_text(group.label),
         x: group.durations.map((seconds) => seconds / 60),
         orientation: "h",
         boxpoints: "outliers",
@@ -245,7 +253,7 @@ export function durations_figure(
         line: { color: theme.series, width: 1.5 },
         fillcolor: `${theme.series}33`,
         showlegend: false,
-        hovertemplate: `${group.label}<br>Median ${format_duration(group.median)}<extra></extra>`,
+        hovertemplate: `${escape_plot_text(group.label)}<br>Median ${format_duration(group.median)}<extra></extra>`,
     }));
     const layout: Partial<Layout> = {
         ...base_layout(theme, "Run duration per workflow", plot_width),

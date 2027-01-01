@@ -1,8 +1,8 @@
 /**
  * Loading the workflow run records the site is built with.
  *
- * The deploy copies the `data` branch's `data/{owner}/{repository}/{YYYYMM}.jsonl` files beside the page and adds
- * `data/manifest.json`, which lists the months each repository has records for and when the data was bundled (see
+ * The deploy joins the records of the `data` branch into one `data/{owner}/{YYYYMM}.jsonl` per owner and month beside
+ * the page, and adds `data/manifest.json`, which lists the months each repository has records for (see
  * src/scripts/build-data.mjs).  Each line of a file is an object whose only key is the minute the run was created and
  * whose value is the record, as described by schemas/workflow_run.yaml.
  */
@@ -14,6 +14,7 @@ export interface WorkflowRun {
     workflow_name: string;
     workflow_path: string | null;
     run_number: number;
+    run_attempt: number;
     event: string;
     status: string;
     conclusion: string | null;
@@ -31,6 +32,8 @@ export interface WorkflowRun {
 export interface Manifest {
     /** When the data was bundled into the site, which is where the page's time window ends. */
     generated_at: string;
+    /** When the newest record was last updated; null if there is none. */
+    latest_run_at: string | null;
     /** The months (`YYYYMM`) each repository (`owner/name`) has records for. */
     repositories: Record<string, string[]>;
 }
@@ -78,14 +81,15 @@ export function select_repositories(manifest: Manifest, selection: string): stri
     return repositories.filter((repository) => repository.split("/")[0] === selection);
 }
 
-/** The data files (`owner/name/YYYYMM.jsonl`) holding the runs of some repositories created in some months. */
+/** The data files (`owner/YYYYMM.jsonl`) holding the runs of some repositories created in some months. */
 export function data_files(manifest: Manifest, repositories: string[], months: string[]): string[] {
     const wanted = new Set(months);
-    return repositories.flatMap((repository) =>
+    const files = repositories.flatMap((repository) =>
         (manifest.repositories[repository] ?? [])
             .filter((month) => wanted.has(month))
-            .map((month) => `${repository}/${month}.jsonl`)
+            .map((month) => `${repository.split("/")[0]}/${month}.jsonl`)
     );
+    return Array.from(new Set(files));
 }
 
 /**
@@ -103,14 +107,24 @@ export function latest_records(runs: WorkflowRun[]): WorkflowRun[] {
 
 type Fetcher = (url: string) => Promise<Response>;
 
+export interface LoadedRuns {
+    /** The records of the files that loaded, in no particular order. */
+    runs: WorkflowRun[];
+    /** The files that did not. */
+    failed: string[];
+}
+
 /** Fetches the manifest and data files, each file at most once, a few at a time. */
 export class RunLoader {
     private readonly files = new Map<string, Promise<WorkflowRun[]>>();
+    private readonly loaded = new Set<string>();
 
     constructor(
         private readonly fetcher: Fetcher = (url) => fetch(url),
         private readonly base_url: string = DATA_URL,
-        private readonly concurrency = 6
+        private readonly concurrency = 6,
+        /** How long to wait, in milliseconds, before each new attempt at a file the server or network failed on. */
+        private readonly retry_delays = [500, 2000]
     ) {}
 
     /** The manifest of the bundled data. */
@@ -120,30 +134,58 @@ export class RunLoader {
         return (await response.json()) as Manifest;
     }
 
-    /** The records of the given data files, in no particular order. */
-    async load(paths: string[]): Promise<WorkflowRun[]> {
+    /** Whether all of the given data files have already been loaded. */
+    has(paths: string[]): boolean {
+        return paths.every((path) => this.loaded.has(path));
+    }
+
+    /** The records of the given data files, along with which of the files could not be loaded. */
+    async load(paths: string[]): Promise<LoadedRuns> {
         const results: WorkflowRun[][] = [];
+        const failed: string[] = [];
         const queue = [...paths];
         const worker = async () => {
             for (let path = queue.shift(); path !== undefined; path = queue.shift()) {
-                results.push(await this.load_file(path));
+                try {
+                    results.push(await this.load_file(path));
+                } catch (error) {
+                    console.error(error);
+                    failed.push(path);
+                }
             }
         };
         await Promise.all(Array.from({ length: Math.min(this.concurrency, paths.length) }, worker));
-        return results.flat();
+        return { runs: results.flat(), failed };
     }
 
     private load_file(path: string): Promise<WorkflowRun[]> {
         let file = this.files.get(path);
         if (!file) {
-            file = this.fetcher(`${this.base_url}/${path}`).then(async (response) => {
-                if (!response.ok) throw new Error(`Failed to load ${path} (${response.status})`);
-                return parse_jsonl(await response.text());
-            });
+            file = this.fetch_text(path).then(parse_jsonl);
             // A failed file is fetched again next time rather than remembered as failed.
-            file.catch(() => this.files.delete(path));
+            file.then(
+                () => this.loaded.add(path),
+                () => this.files.delete(path)
+            );
             this.files.set(path, file);
         }
         return file;
+    }
+
+    private async fetch_text(path: string): Promise<string> {
+        for (let attempt = 0; ; attempt++) {
+            let error: unknown;
+            let may_pass = true;
+            try {
+                const response = await this.fetcher(`${this.base_url}/${path}`);
+                if (response.ok) return await response.text();
+                error = new Error(`Failed to load ${path} (${response.status})`);
+                may_pass = response.status >= 500 || response.status === 429;
+            } catch (network_error) {
+                error = network_error;
+            }
+            if (!may_pass || attempt >= this.retry_delays.length) throw error;
+            await new Promise((resolve) => setTimeout(resolve, this.retry_delays[attempt]));
+        }
     }
 }

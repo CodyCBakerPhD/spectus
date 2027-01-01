@@ -7,6 +7,8 @@ import {
     check,
     choose,
     fetched_urls,
+    HEAD_SCRIPT,
+    hold,
     install_environment,
     last_plot,
     load_page,
@@ -81,7 +83,7 @@ describe("page load", () => {
     it("loads only the months the period reaches", async () => {
         await load_page();
         const files = fetched_urls().filter((url) => url.endsWith(".jsonl"));
-        expect(files).toHaveLength(10);
+        expect(files).toHaveLength(4);
         expect(files.every((url) => /\/(202609|202610)\.jsonl$/.test(url))).toBe(true);
     });
 
@@ -138,9 +140,34 @@ describe("page load", () => {
         expect(by_id<HTMLAnchorElement>("data_link").href).toBe("https://github.com/con/spectus/tree/data");
     });
 
-    it("says how fresh the data is", async () => {
+    it("says how recent the records are", async () => {
         await load_page();
-        expect(by_id("data_status").textContent).toMatch(/^Data as of 2026-10-17 12:00 UTC \(.+\)$/);
+        const latest = ALL_RUNS.map((run) => run.updated_at)
+            .sort()
+            .pop()!;
+        const text = `Runs recorded up to ${latest.slice(0, 16).replace("T", " ")} UTC (`;
+        expect(by_id("data_status").textContent!.startsWith(text)).toBe(true);
+    });
+
+    it("counts how long ago a run was from now, however long ago the site was built", async () => {
+        vi.useFakeTimers({ now: new Date("2026-10-27T12:00:00Z"), toFake: ["Date"] });
+        await load_page();
+        const ages = table_rows("status_table").map((row) => row[3]);
+        expect(ages.every((age) => /^\d+ days ago$/.test(age) && parseInt(age) >= 10)).toBe(true);
+    });
+
+    it("goes to the section its address names once everything is drawn", async () => {
+        const go_there = vi.fn<(id: string, plots: number) => void>();
+        scrolled_to.mockImplementation(function (this: Element) {
+            go_there(this.id, plot_calls("durations_plot").length);
+        });
+        await load_page({ url: "/#durations" });
+        expect(go_there.mock.calls).toEqual([["durations", 1]]);
+    });
+
+    it("stays where the viewer went while it was loading", async () => {
+        await load_page({ url: "/#durations", before_load: () => window.dispatchEvent(new Event("wheel")) });
+        expect(scrolled_to).not.toHaveBeenCalled();
     });
 
     it("re-enables transitions once the first paint has been committed", async () => {
@@ -174,7 +201,6 @@ describe("controls", () => {
         await settle();
         const expected = expected_totals(30, (run) => run.repository.startsWith("sample-lab/"));
         expect(totals()[0]).toEqual(["Runs", format_count(expected.runs)]);
-        expect(fetched_urls().filter((url) => url.includes("/sample-org/"))).toHaveLength(6);
     });
 
     it("reaches further back over a longer period, loading the months it needs", async () => {
@@ -390,6 +416,36 @@ describe("theme", () => {
         expect(by_id("theme_toggle_btn").getAttribute("aria-label")).toBe("Switch to dark mode");
     });
 
+    it("works where the browser blocks site storage", async () => {
+        for (const method of ["getItem", "setItem"] as const) {
+            vi.spyOn(Storage.prototype, method).mockImplementation(() => {
+                throw new DOMException("The operation is insecure.", "SecurityError");
+            });
+        }
+        await load_page({ url: "/?period=90", prefers_dark: true });
+        expect(document.documentElement.classList.contains("preload")).toBe(false);
+        expect(query<HTMLInputElement>('input[name="period"]:checked').value).toBe("90");
+
+        by_id("theme_toggle_btn").click();
+        expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+        // A theme chosen on this visit stands, though it could not be saved
+        media_query!.fire(true);
+        expect(document.documentElement.getAttribute("data-theme")).toBe("light");
+    });
+
+    it.each([
+        [null, true, "dark"],
+        [null, false, "light"],
+        ["dark", false, "dark"],
+        ["light", true, "light"],
+    ])("is set before the first paint: saved %s, prefers dark %s", async (saved, prefers_dark, expected) => {
+        await load_page({ theme: saved as "dark" | "light" | undefined, prefers_dark });
+        const settled = document.documentElement.getAttribute("data-theme");
+        document.documentElement.removeAttribute("data-theme");
+        new Function(HEAD_SCRIPT)();
+        expect([document.documentElement.getAttribute("data-theme"), settled]).toEqual([expected, expected]);
+    });
+
     it("opens on a saved theme", async () => {
         await load_page({ theme: "light" });
         expect(document.documentElement.getAttribute("data-theme")).toBe("light");
@@ -416,7 +472,45 @@ describe("failures", () => {
         expect(by_id("data_status").textContent).toBe("Failed to load the data.");
         expect(by_id("over_time_plot").textContent).toBe("Failed to load the data.");
         expect(table_rows("status_table")).toEqual([["Failed to load the data."]]);
-        expect(totals()[0]).toEqual(["Runs", "0"]);
+        expect(totals()[0]).toEqual(["Runs", "—"]);
+    });
+
+    it("draws what loaded when a data file fails, and says what is missing", async () => {
+        serve(/sample-org\/202610\.jsonl$/, not_found);
+        await load_page();
+        expect(by_id("data_status").textContent).toBe("1 of 4 data files failed to load, so runs are missing here.");
+        expect(Number(totals()[0][1])).toBeGreaterThan(0);
+        expect(Number(totals()[0][1])).toBeLessThan(expected_totals(30).runs);
+
+        change("repository_selector", "sample-lab");
+        await settle();
+        expect(by_id("data_status").textContent).toMatch(/^Runs recorded up to/);
+    });
+
+    it("shows nothing of the last selection while the next one loads", async () => {
+        await load_page();
+        const release = hold(/\/202607\.jsonl$/);
+        choose("period", "90");
+        await settle();
+        expect(totals().map(([, value]) => value)).toEqual(["—", "—", "—", "—", "—", "—"]);
+        expect(table_rows("status_table")).toEqual([["Loading…"]]);
+        const drawn = plot_calls("over_time_plot").length;
+        choose("aggregation", "weekly");
+        await settle();
+        expect(plot_calls("over_time_plot")).toHaveLength(drawn);
+        expect(by_id("over_time_plot").textContent).toBe("Loading…");
+
+        release();
+        await settle();
+        expect(totals()[0]).toEqual(["Runs", format_count(expected_totals(90).runs)]);
+    });
+
+    it("goes straight to a selection it has already loaded", async () => {
+        await load_page();
+        const purged = plotly.purge.mock.calls.length;
+        choose("period", "7");
+        await settle();
+        expect(plotly.purge.mock.calls.length).toBe(purged);
     });
 
     it("says so when the runs fail to load, and loads them again on the next change", async () => {
@@ -428,12 +522,12 @@ describe("failures", () => {
         serve(/\.jsonl$/, (url) => new Response(DATA_FILES[url.slice("./data/".length)]));
         choose("period", "7");
         await settle();
-        expect(by_id("data_status").textContent).toMatch(/^Data as of/);
+        expect(by_id("data_status").textContent).toMatch(/^Runs recorded up to/);
         expect(last_plot("grid_plot").data[0].type).toBe("heatmap");
     });
 
     it("says that nothing has been recorded yet", async () => {
-        serve("manifest.json", JSON.stringify({ generated_at: GENERATED_AT, repositories: {} }));
+        serve("manifest.json", JSON.stringify({ generated_at: GENERATED_AT, latest_run_at: null, repositories: {} }));
         await load_page();
         expect(selector_options()).toEqual([["all", "All repositories (0)"]]);
         expect(by_id("over_time_plot").textContent).toBe("No workflow runs have been recorded yet.");
@@ -501,6 +595,6 @@ describe("?test&sample_data=true", () => {
     it("changes nothing with ?test alone", async () => {
         await load_page({ url: "/?test" });
         expect(fetched_urls()[0]).toBe("./data/manifest.json");
-        expect(by_id("data_status").textContent).toMatch(/^Data as of/);
+        expect(by_id("data_status").textContent).toMatch(/^Runs recorded up to/);
     });
 });

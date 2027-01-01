@@ -119,7 +119,9 @@ test.describe("Spectus workflow runs page", () => {
         await page.goto("/");
         await waitForPlotsToRender(page);
         await expect(page.locator("#status_table tbody tr")).toHaveCount(9);
-        await expect(page.locator("#data_status")).toHaveText("Data as of 2026-10-17 12:00 UTC (30 minutes ago)");
+        await expect(page.locator("#data_status")).toHaveText(
+            /^Runs recorded up to 2026-10-17 \d\d:\d\d UTC \(.+ ago\)$/
+        );
     });
 
     test("the page says so when the data fails to load", async ({ page }) => {

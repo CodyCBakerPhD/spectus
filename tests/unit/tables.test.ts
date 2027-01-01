@@ -67,6 +67,15 @@ describe("render_sortable_table", () => {
         expect(cells(0)).toEqual(["2", "—", "10"]);
     });
 
+    it("sorts from the keyboard, and keeps the focus on the header", () => {
+        render_sortable_table(container, "Things", columns, rows);
+        const button = () => header(1).querySelector("button")!;
+        button().focus();
+        button().click();
+        expect(cells(0)).toEqual(["gamma", "beta", "alpha"]);
+        expect(document.activeElement).toBe(button());
+    });
+
     it("says so when there are no rows", () => {
         render_sortable_table(container, "Things", columns, [], "Nothing here.");
         expect(cells(0)).toEqual(["Nothing here."]);
@@ -126,5 +135,11 @@ describe("render_totals", () => {
         expect(container.querySelector(".info-icon")!.getAttribute("data-tooltip")).toBe(
             "Succeeded runs among those that succeeded or failed"
         );
+    });
+
+    it("shows dashes while the totals are not known", () => {
+        render_totals(container, null);
+        const values = Array.from(container.querySelectorAll("td"), (td) => td.textContent);
+        expect(values).toEqual(["—", "—", "—", "—", "—", "—"]);
     });
 });

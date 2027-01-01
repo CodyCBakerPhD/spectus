@@ -164,6 +164,7 @@ function generate_runs(): WorkflowRun[] {
                     workflow_name: workflow.name,
                     workflow_path: `.github/workflows/${workflow.path}`,
                     run_number: run_number++,
+                    run_attempt: 1,
                     event,
                     status: "completed",
                     conclusion,
@@ -197,18 +198,23 @@ const RERUN = RUNS.find((run) => run.repository === "sample-lab/pipeline" && run
 export const RERUN_ID = RERUN.id;
 const RERUN_RECORDS: WorkflowRun[] = [
     { ...RERUN, conclusion: "failure" },
-    { ...RERUN, conclusion: "success", updated_at: iso(Date.parse(RERUN.updated_at) + 3600000) },
+    { ...RERUN, conclusion: "success", run_attempt: 2, updated_at: iso(Date.parse(RERUN.updated_at) + 3600000) },
 ];
 
 function minute_key(run: WorkflowRun): string {
     return run.created_at.slice(0, 16);
 }
 
+const RECORDS = [...RUNS.filter((run) => run.id !== RERUN_ID), ...RERUN_RECORDS];
+
+function month_of(run: WorkflowRun): string {
+    return run.created_at.slice(0, 4) + run.created_at.slice(5, 7);
+}
+
 function build_files(): Record<string, string> {
     const files: Record<string, string> = {};
-    const records = [...RUNS.filter((run) => run.id !== RERUN_ID), ...RERUN_RECORDS];
-    for (const run of records) {
-        const path = `${run.repository}/${run.created_at.slice(0, 4)}${run.created_at.slice(5, 7)}.jsonl`;
+    for (const run of RECORDS) {
+        const path = `${run.repository.split("/")[0]}/${month_of(run)}.jsonl`;
         files[path] = (files[path] ?? "") + JSON.stringify({ [minute_key(run)]: run }) + "\n";
     }
     return files;
@@ -220,15 +226,13 @@ export const DATA_FILES = build_files();
 /** The manifest the deploy would write for these files. */
 export const MANIFEST: Manifest = {
     generated_at: GENERATED_AT,
+    latest_run_at: RECORDS.map((run) => run.updated_at).reduce((a, b) => (a > b ? a : b)),
     repositories: Object.fromEntries(
-        [...new Set(Object.keys(DATA_FILES).map((path) => path.slice(0, path.lastIndexOf("/"))))]
+        [...new Set(RECORDS.map((run) => run.repository))]
             .sort()
             .map((repository) => [
                 repository,
-                Object.keys(DATA_FILES)
-                    .filter((path) => path.startsWith(`${repository}/`))
-                    .map((path) => path.slice(-12, -6))
-                    .sort(),
+                [...new Set(RECORDS.filter((run) => run.repository === repository).map(month_of))].sort(),
             ])
     ),
 };

@@ -103,7 +103,10 @@ const loader = new RunLoader(
     injection?.sample_data ? async (url) => (await import("./sample-data.js")).sample_response(url) : undefined
 );
 let manifest: Manifest | null = null;
-let manifest_error: string | null = null;
+/** Why there is nothing to show, if something failed to load. */
+let load_error: string | null = null;
+/** Which part of the current selection failed to load, if only a part did. */
+let missing_data: string | null = null;
 /** The runs of the current selection and period, before the event filter; null until loaded. */
 let selection_runs: WorkflowRun[] | null = null;
 let load_generation = 0;
@@ -112,24 +115,42 @@ let load_generation = 0;
 
 const PREFERS_DARK = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
 let is_dark = true;
+/** Whether the viewer chose a theme on this visit, which may not have been saved. */
+let theme_was_chosen = false;
 
 function theme(): Theme {
     return is_dark ? DARK_THEME : LIGHT_THEME;
+}
+
+/** The theme saved on an earlier visit, if any.  Reading it throws where the browser blocks site storage. */
+function saved_theme(): string | null {
+    try {
+        return localStorage.getItem("theme");
+    } catch {
+        return null;
+    }
+}
+
+function save_theme(name: string) {
+    try {
+        localStorage.setItem("theme", name);
+    } catch {
+        // The choice then lasts for this visit only
+    }
 }
 
 /**
  * Applies the saved theme, or the browser's preference when none was saved, and follows changes to that preference
  * for as long as the viewer has not chosen a theme themselves.
  *
- * NOTE: the defaulting logic (anything other than 'light' → dark) must stay in sync with the inline anti-FOUC script
- * in index.html.
+ * NOTE: the choice of theme must stay in sync with the inline anti-FOUC script in index.html.
  */
 function init_theme() {
-    const saved = localStorage.getItem("theme");
+    const saved = saved_theme();
     is_dark = saved === "dark" || saved === "light" ? saved === "dark" : PREFERS_DARK ? PREFERS_DARK.matches : true;
     apply_theme();
     PREFERS_DARK?.addEventListener("change", (event) => {
-        if (localStorage.getItem("theme")) return;
+        if (theme_was_chosen || saved_theme()) return;
         is_dark = event.matches;
         apply_theme();
         render_plots();
@@ -151,7 +172,8 @@ function apply_theme() {
 
 function toggle_theme() {
     is_dark = !is_dark;
-    localStorage.setItem("theme", is_dark ? "dark" : "light");
+    theme_was_chosen = true;
+    save_theme(is_dark ? "dark" : "light");
     apply_theme();
     render_plots();
 }
@@ -357,18 +379,27 @@ async function load_and_render(): Promise<void> {
     const generation = ++load_generation;
     if (!manifest) return render_all();
     const { start, end } = window_of(manifest);
-    const paths = data_files(manifest, select_repositories(manifest, state.repository), months_between(start, end));
-    try {
-        const runs = latest_records(await loader.load(paths));
-        if (generation !== load_generation) return;
-        selection_runs = filter_runs(runs, { start, end, event: "all" });
-        manifest_error = null;
-    } catch (error) {
-        if (generation !== load_generation) return;
-        console.error(error);
+    const repositories = select_repositories(manifest, state.repository);
+    const paths = data_files(manifest, repositories, months_between(start, end));
+    if (!loader.has(paths)) {
+        // What is on the page belongs to another selection
         selection_runs = null;
-        manifest_error = "Failed to load the workflow runs.";
+        load_error = null;
+        missing_data = null;
+        render_all();
     }
+    const { runs, failed } = await loader.load(paths);
+    if (generation !== load_generation) return;
+    const nothing_loaded = failed.length > 0 && failed.length === paths.length;
+    load_error = nothing_loaded ? "Failed to load the workflow runs." : null;
+    missing_data =
+        failed.length > 0 && !nothing_loaded
+            ? `${failed.length} of ${paths.length} data files failed to load, so runs are missing here.`
+            : null;
+    // A file holds the runs of every repository of its owner
+    const selected = new Set(repositories);
+    const selected_runs = latest_records(runs).filter((run) => selected.has(run.repository));
+    selection_runs = nothing_loaded ? null : filter_runs(selected_runs, { start, end, event: "all" });
     populate_events(selection_runs ?? []);
     render_all();
 }
@@ -410,7 +441,7 @@ function visible_runs(): WorkflowRun[] {
 }
 
 function empty_message(): string {
-    if (manifest_error) return manifest_error;
+    if (load_error) return load_error;
     if (!manifest || selection_runs === null) return "Loading…";
     if (Object.keys(manifest.repositories).length === 0) return "No workflow runs have been recorded yet.";
     return "No finished runs in this period.";
@@ -494,7 +525,8 @@ function render_tables() {
 
     const status_table = document.getElementById("status_table");
     if (status_table) {
-        const now = current ? new Date(current.generated_at) : new Date();
+        // The sample runs are as old as they were when they were made up
+        const now = current && injection?.sample_data ? new Date(current.generated_at) : new Date();
         const statuses = workflow_statuses(runs).filter(
             (status) => state.status_show === "all" || outcome_of(status.latest) === "failed"
         );
@@ -575,19 +607,21 @@ function render_tables() {
     }
 }
 
+/** What the line under the totals says: what went wrong, or how recent the records are. */
+function status_text(): string {
+    if (load_error) return load_error;
+    if (missing_data) return missing_data;
+    if (manifest && injection?.sample_data)
+        return `Sample data as of ${format_timestamp(new Date(manifest.generated_at))}. None of these runs are real.`;
+    if (!manifest?.latest_run_at) return "";
+    const latest = new Date(manifest.latest_run_at);
+    return `Runs recorded up to ${format_timestamp(latest)} (${format_relative(latest, new Date())})`;
+}
+
 function render_all() {
     const totals_element = document.getElementById("totals");
-    if (totals_element) render_totals(totals_element, totals(visible_runs()));
-    if (manifest_error) set_status(manifest_error);
-    else if (manifest && injection?.sample_data)
-        set_status(
-            `Sample data as of ${format_timestamp(new Date(manifest.generated_at))}. None of these runs are real.`
-        );
-    else if (manifest)
-        set_status(
-            `Data as of ${format_timestamp(new Date(manifest.generated_at))} ` +
-                `(${format_relative(new Date(manifest.generated_at), new Date())})`
-        );
+    if (totals_element) render_totals(totals_element, selection_runs === null ? null : totals(visible_runs()));
+    set_status(status_text());
     render_plots();
     render_tables();
 }
@@ -600,6 +634,22 @@ function link_repository() {
     if (source) source.href = `https://github.com/${repository}`;
     const data = document.getElementById("data_link") as HTMLAnchorElement | null;
     if (data) data.href = `https://github.com/${repository}/tree/data`;
+}
+
+/**
+ * Scrolls to the section the address names once the page has its full height, which it does not have when the browser
+ * goes there itself, unless the viewer has started to look around by then.
+ */
+function follow_hash_when_loaded(loaded: Promise<void>) {
+    let has_moved = false;
+    const note = () => (has_moved = true);
+    for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) {
+        window.addEventListener(type, note, { once: true, passive: true });
+    }
+    const section = document.getElementById(window.location.hash.slice(1));
+    void loaded.then(() => {
+        if (section && !has_moved) section.scrollIntoView();
+    });
 }
 
 // Theme, settings, and controls are applied before the first paint, so that nothing is seen changing as it loads.
@@ -624,7 +674,7 @@ document.addEventListener("DOMContentLoaded", () => {
 window.addEventListener("load", () => {
     bind_controls();
     render_all();
-    loader
+    const loaded = loader
         .manifest()
         .then((loaded) => {
             manifest = loaded;
@@ -633,7 +683,8 @@ window.addEventListener("load", () => {
         })
         .catch((error: unknown) => {
             console.error(error);
-            manifest_error = "Failed to load the data.";
+            load_error = "Failed to load the data.";
             render_all();
         });
+    follow_hash_when_loaded(loaded);
 });

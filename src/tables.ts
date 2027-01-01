@@ -35,8 +35,8 @@ function compare(a: number | string | null, b: number | string | null, ascending
 }
 
 /**
- * Renders rows into a container as a table whose columns sort when their header is clicked.  Rows start in the order
- * given unless the viewer has already sorted this table.
+ * Renders rows into a container as a table whose columns sort when their header is clicked, or pressed with the
+ * keyboard.  Rows start in the order given unless the viewer has already sorted this table.
  */
 export function render_sortable_table<Row>(
     container: HTMLElement,
@@ -63,7 +63,8 @@ export function render_sortable_table<Row>(
                 const aria = sorted_here ? ` aria-sort="${state!.ascending ? "ascending" : "descending"}"` : "";
                 return (
                     `<th class="${classes.join(" ").trim()}" data-column="${index}"${aria}>` +
-                    `${escape_html(column.label)} <span class="sort-indicator">${indicator}</span></th>`
+                    `<button type="button">${escape_html(column.label)} ` +
+                    `<span class="sort-indicator" aria-hidden="true">${indicator}</span></button></th>`
                 );
             })
             .join("");
@@ -97,7 +98,10 @@ export function render_sortable_table<Row>(
                     ascending: state?.column === column ? !state.ascending : first_ascending,
                 };
                 SORT_STATE.set(container, state);
+                const was_focused = th.contains(document.activeElement);
                 render();
+                // The header was replaced along with the rest of the table
+                if (was_focused) container.querySelector<HTMLElement>(`th[data-column="${column}"] button`)?.focus();
             });
         });
     };
@@ -127,17 +131,22 @@ export function github_link(href: string, text: string, title?: string): string 
     );
 }
 
-/** The headline numbers of the selection, as a row of labeled columns. */
-export function render_totals(container: HTMLElement, totals: Totals): void {
+/** The headline numbers of the selection, as a row of labeled columns; dashes while they are not known. */
+export function render_totals(container: HTMLElement, totals: Totals | null): void {
+    const count = (value: number | undefined) => (value === undefined ? "—" : format_count(value));
     const metrics: Array<[string, string, string | null]> = [
-        ["Runs", format_count(totals.runs), null],
-        ["Success rate", format_percent(totals.success_rate), "Succeeded runs among those that succeeded or failed"],
-        ["Failed", format_count(totals.failed), "Failed, timed out, or failed to start"],
-        ["Workflows", format_count(totals.workflows), null],
-        ["Repositories", format_count(totals.repositories), null],
+        ["Runs", count(totals?.runs), null],
+        [
+            "Success rate",
+            format_percent(totals?.success_rate ?? null),
+            "Succeeded runs among those that succeeded or failed",
+        ],
+        ["Failed", count(totals?.failed), "Failed, timed out, or failed to start"],
+        ["Workflows", count(totals?.workflows), null],
+        ["Repositories", count(totals?.repositories), null],
         [
             "Median duration",
-            format_duration(totals.median_duration),
+            format_duration(totals?.median_duration ?? null),
             "From the first job starting to the last finishing",
         ],
     ];

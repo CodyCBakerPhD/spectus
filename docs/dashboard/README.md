@@ -15,11 +15,11 @@ Every setting is kept in the URL, so a view can be linked to.
 
 ## Data
 
-The deploy checks out the `data` branch and bundles its records into the site, beside a `data/manifest.json` listing the months each repository has records for (see `src/scripts/build-data.mjs`).
-The page's time window ends when the data was bundled.
+The deploy checks out the `data` branch and joins its records into one file per owner and month, beside a `data/manifest.json` listing the months each repository has records for (see `src/scripts/build-data.mjs`).
+The page's time window ends when the data was bundled, and the line under the totals says how recent the newest record is.
 Each run is counted once, in its latest recorded state.
 
-The site is redeployed on every push to `main`, and after every scan that appended records.
+The site is redeployed on every push to `main`, and after every scan that pushed records.
 
 ## Setup
 

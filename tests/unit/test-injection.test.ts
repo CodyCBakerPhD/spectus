@@ -22,12 +22,12 @@ describe("sample_response", () => {
     it("answers for the files it has, and no others", async () => {
         const manifest = await sample_response("./data/manifest.json").json();
         expect(Object.keys(manifest.repositories).every((name) => name.startsWith("sample-"))).toBe(true);
-        expect(sample_response("./data/sample-org/schema/202610.jsonl").ok).toBe(true);
-        expect(sample_response("./data/con/spectus/202610.jsonl").status).toBe(404);
+        expect(sample_response("./data/sample-org/202610.jsonl").ok).toBe(true);
+        expect(sample_response("./data/con/202610.jsonl").status).toBe(404);
     });
 
     it("links nowhere real", async () => {
-        const text = await sample_response("./data/sample-lab/pipeline/202610.jsonl").text();
+        const text = await sample_response("./data/sample-lab/202610.jsonl").text();
         expect(text).not.toContain("github.com");
         expect(text).toContain("https://github.invalid/sample-lab/pipeline/actions/runs/");
     });

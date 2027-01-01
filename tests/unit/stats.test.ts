@@ -14,6 +14,7 @@ import {
     success_rate,
     totals,
     workflow_key,
+    workflow_labels,
     workflow_statuses,
 } from "../../src/stats.js";
 
@@ -27,6 +28,7 @@ function run(fields: Partial<WorkflowRun> = {}): WorkflowRun {
         workflow_name: "Tests",
         workflow_path: ".github/workflows/tests.yml",
         run_number: id,
+        run_attempt: 1,
         event: "push",
         status: "completed",
         conclusion: "success",
@@ -253,9 +255,34 @@ describe("build_status_grid", () => {
     });
 
     it("has a row per workflow within one repository", () => {
-        const runs = [run({ workflow_name: "Tests" }), run({ workflow_name: "Lint", conclusion: "failure" })];
+        const runs = [
+            run({ workflow_name: "Tests" }),
+            run({ workflow_name: "Lint", workflow_path: ".github/workflows/lint.yml", conclusion: "failure" }),
+        ];
         const grid = build_status_grid(runs, start, new Date("2026-10-16T00:00:00Z"), "daily");
         expect(grid.rows).toEqual(["Lint", "Tests"]);
+    });
+
+    it("keeps workflows of the same name apart, and a renamed one together", () => {
+        const runs = [
+            run({ workflow_name: "CI", workflow_path: ".github/workflows/a.yml", conclusion: "failure" }),
+            run({ workflow_name: "CI", workflow_path: ".github/workflows/b.yml" }),
+            run({ workflow_name: "Docs", workflow_path: ".github/workflows/c.yml" }),
+            run({
+                workflow_name: "Website",
+                workflow_path: ".github/workflows/c.yml",
+                created_at: "2026-10-15T11:00:00Z",
+            }),
+        ];
+        const grid = build_status_grid(runs, start, end, "daily");
+        expect(grid.rows).toEqual(["CI (a.yml)", "CI (b.yml)", "Website"]);
+        expect(grid.cells.map((row) => [row[1].state, row[1].runs])).toEqual([
+            ["mostly_failed", 1],
+            ["passing", 1],
+            ["passing", 2],
+        ]);
+        expect(durations_by_workflow(runs).map((group) => group.label)).toEqual(grid.rows);
+        expect(workflow_statuses(runs).map((status) => status.workflow)).toEqual(grid.rows);
     });
 
     it("keeps the busiest rows and counts the rest", () => {
@@ -268,7 +295,28 @@ describe("build_status_grid", () => {
     });
 });
 
+describe("workflow_labels", () => {
+    it("tells only workflows of one repository apart by their file", () => {
+        const runs = [
+            run({ repository: "a/a" }),
+            run({ repository: "b/b" }),
+            run({ repository: "b/b", workflow_path: null }),
+        ];
+        expect(Array.from(workflow_labels(runs).values())).toEqual(["Tests", "Tests (tests.yml)", "Tests"]);
+    });
+});
+
 describe("durations_by_workflow", () => {
+    it("leaves out skipped runs, as the median of the totals does", () => {
+        const runs = [
+            run({ duration_seconds: 600 }),
+            run({ duration_seconds: 0, conclusion: "skipped" }),
+            run({ duration_seconds: 0, conclusion: "skipped" }),
+        ];
+        expect(durations_by_workflow(runs)[0].durations).toEqual([600]);
+        expect(totals(runs).median_duration).toBe(600);
+    });
+
     it("groups timed runs by workflow, slowest median first", () => {
         const runs = [
             run({ workflow_name: "Fast", workflow_path: "fast.yml", duration_seconds: 10 }),

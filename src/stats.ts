@@ -122,8 +122,13 @@ export function success_rate(succeeded: number, failed: number): number | null {
     return succeeded + failed === 0 ? null : succeeded / (succeeded + failed);
 }
 
+/** How long a run took; null if that is not known, or if it was skipped and so did not do anything. */
+function duration_of(run: WorkflowRun): number | null {
+    return run.conclusion === "skipped" ? null : run.duration_seconds;
+}
+
 function durations(runs: WorkflowRun[]): number[] {
-    return runs.map((run) => run.duration_seconds).filter((value): value is number => value !== null);
+    return runs.map(duration_of).filter((value): value is number => value !== null);
 }
 
 function count_outcomes(runs: WorkflowRun[]): Record<Outcome, number> {
@@ -145,6 +150,34 @@ export interface Totals {
 /** A workflow is told apart by its repository and its file, which outlasts a change of its name. */
 export function workflow_key(run: WorkflowRun): string {
     return `${run.repository}/${run.workflow_path ?? run.workflow_name}`;
+}
+
+/** Whether a run was created after another; of two created at the same time, the one with the higher ID is newer. */
+function is_newer(run: WorkflowRun, other: WorkflowRun): boolean {
+    return run.created_at > other.created_at || (run.created_at === other.created_at && run.id > other.id);
+}
+
+/**
+ * What to call each workflow, by its key: the name its newest run has, with its file added where several workflows of
+ * a repository go by the same name.
+ */
+export function workflow_labels(runs: WorkflowRun[]): Map<string, string> {
+    const newest = new Map<string, WorkflowRun>();
+    for (const run of runs) {
+        const key = workflow_key(run);
+        const previous = newest.get(key);
+        if (!previous || is_newer(run, previous)) newest.set(key, run);
+    }
+    const full_name = (run: WorkflowRun) => `${run.repository} ${run.workflow_name}`;
+    const counts = new Map<string, number>();
+    for (const run of newest.values()) counts.set(full_name(run), (counts.get(full_name(run)) ?? 0) + 1);
+    return new Map(
+        Array.from(newest, ([key, run]) => {
+            const file = run.workflow_path?.split("/").pop();
+            const is_ambiguous = counts.get(full_name(run))! > 1 && file !== undefined;
+            return [key, is_ambiguous ? `${run.workflow_name} (${file})` : run.workflow_name];
+        })
+    );
 }
 
 export function totals(runs: WorkflowRun[]): Totals {
@@ -213,18 +246,15 @@ export function workflow_statuses(runs: WorkflowRun[]): WorkflowStatus[] {
         else by_workflow.set(key, [run]);
     }
 
+    const labels = workflow_labels(runs);
     const statuses: WorkflowStatus[] = [];
     for (const [key, workflow_runs] of by_workflow) {
-        const latest = workflow_runs.reduce((newest, run) =>
-            run.created_at > newest.created_at || (run.created_at === newest.created_at && run.id > newest.id)
-                ? run
-                : newest
-        );
+        const latest = workflow_runs.reduce((newest, run) => (is_newer(run, newest) ? run : newest));
         const counts = count_outcomes(workflow_runs);
         statuses.push({
             key,
             repository: latest.repository,
-            workflow: latest.workflow_name,
+            workflow: labels.get(key)!,
             latest,
             runs: workflow_runs.length,
             succeeded: counts.succeeded,
@@ -282,7 +312,8 @@ export function build_status_grid(
     limit = 30
 ): StatusGrid {
     const by_repository = new Set(runs.map((run) => run.repository)).size > 1;
-    const row_of = (run: WorkflowRun) => (by_repository ? run.repository : run.workflow_name);
+    const labels = workflow_labels(runs);
+    const row_of = (run: WorkflowRun) => (by_repository ? run.repository : labels.get(workflow_key(run))!);
     const bins = bins_between(start, end, aggregation);
     const index = new Map(bins.map((bin, position) => [bin, position]));
 
@@ -321,17 +352,19 @@ export interface DurationGroup {
 /** The durations of the runs of each workflow, for the `limit` workflows with the most timed runs, slowest first. */
 export function durations_by_workflow(runs: WorkflowRun[], limit = 15): DurationGroup[] {
     const several_repositories = new Set(runs.map((run) => run.repository)).size > 1;
+    const labels = workflow_labels(runs);
     const groups = new Map<string, DurationGroup>();
     for (const run of runs) {
-        if (run.duration_seconds === null) continue;
+        const duration = duration_of(run);
+        if (duration === null) continue;
         const key = workflow_key(run);
         let group = groups.get(key);
         if (!group) {
-            const label = several_repositories ? `${run.repository} · ${run.workflow_name}` : run.workflow_name;
+            const label = several_repositories ? `${run.repository} · ${labels.get(key)}` : labels.get(key)!;
             group = { key, label, durations: [], median: null };
             groups.set(key, group);
         }
-        group.durations.push(run.duration_seconds);
+        group.durations.push(duration);
     }
     return Array.from(groups.values())
         .sort((a, b) => b.durations.length - a.durations.length || a.label.localeCompare(b.label))

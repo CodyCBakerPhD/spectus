@@ -13,6 +13,7 @@ import { DATA_FILES, MANIFEST, RERUN_ID } from "../../src/sample-data.js";
 
 const manifest: Manifest = {
     generated_at: "2026-10-17T12:00:00Z",
+    latest_run_at: "2026-10-17T11:00:00Z",
     repositories: {
         "dandi/dandi-cli": ["202609", "202610"],
         "con/spectus": ["202608", "202610"],
@@ -72,11 +73,12 @@ describe("select_repositories", () => {
 });
 
 describe("data_files", () => {
-    it("lists only the months each repository has", () => {
-        expect(data_files(manifest, ["con/spectus", "dandi/dandi-cli", "con/unknown"], ["202609", "202610"])).toEqual([
-            "con/spectus/202610.jsonl",
-            "dandi/dandi-cli/202609.jsonl",
-            "dandi/dandi-cli/202610.jsonl",
+    it("lists only the months each repository has, and an owner's file once", () => {
+        const repositories = ["con/spectus", "con/datalad", "dandi/dandi-cli", "con/unknown"];
+        expect(data_files(manifest, repositories, ["202609", "202610"])).toEqual([
+            "con/202610.jsonl",
+            "dandi/202609.jsonl",
+            "dandi/202610.jsonl",
         ]);
     });
 });
@@ -117,27 +119,55 @@ describe("RunLoader", () => {
     it("loads each file once, however often it is asked for", async () => {
         const fetcher = vi.fn(respond);
         const loader = new RunLoader(fetcher, "./data", 2);
-        const paths = [
-            "sample-lab/pipeline/202609.jsonl",
-            "sample-lab/pipeline/202610.jsonl",
-            "sample-org/command-line/202610.jsonl",
-        ];
+        const paths = ["sample-lab/202609.jsonl", "sample-lab/202610.jsonl", "sample-org/202610.jsonl"];
+        expect(loader.has(paths)).toBe(false);
         const first = await loader.load(paths);
+        expect(loader.has(paths)).toBe(true);
         const second = await loader.load(paths.slice(0, 1));
         expect(fetcher).toHaveBeenCalledTimes(3);
-        expect(first.length).toBeGreaterThan(second.length);
-        expect(await loader.load([])).toEqual([]);
+        expect(first.runs.length).toBeGreaterThan(second.runs.length);
+        expect(await loader.load([])).toEqual({ runs: [], failed: [] });
     });
 
-    it("fetches a file that failed again next time", async () => {
+    it("keeps what loaded when a file fails, and fetches that file again next time", async () => {
+        const errors = vi.spyOn(console, "error").mockImplementation(() => {});
         let fail = true;
-        const fetcher = vi.fn(async (url: string) => (fail ? new Response("", { status: 503 }) : respond(url)));
-        const loader = new RunLoader(fetcher);
-        await expect(loader.load(["sample-lab/pipeline/202610.jsonl"])).rejects.toThrow(
-            "sample-lab/pipeline/202610.jsonl (503)"
+        const fetcher = vi.fn(async (url: string) =>
+            fail && url.includes("sample-lab") ? new Response("", { status: 404 }) : respond(url)
         );
+        const loader = new RunLoader(fetcher);
+        const paths = ["sample-lab/202610.jsonl", "sample-org/202610.jsonl"];
+        const partial = await loader.load(paths);
+        expect(partial.failed).toEqual(["sample-lab/202610.jsonl"]);
+        expect(partial.runs.length).toBeGreaterThan(0);
+        expect(String(errors.mock.calls[0][0])).toContain("sample-lab/202610.jsonl (404)");
+        expect(loader.has(paths)).toBe(false);
+
         fail = false;
-        expect((await loader.load(["sample-lab/pipeline/202610.jsonl"])).length).toBeGreaterThan(0);
-        expect(fetcher).toHaveBeenCalledTimes(2);
+        const complete = await loader.load(paths);
+        expect(complete.failed).toEqual([]);
+        expect(complete.runs.length).toBeGreaterThan(partial.runs.length);
+        // Each file once, and the one that failed a second time; a 404 is not worth another attempt
+        expect(fetcher).toHaveBeenCalledTimes(3);
+        errors.mockRestore();
+    });
+
+    it.each([
+        ["server error", async () => new Response("", { status: 503 })],
+        ["lost connection", () => Promise.reject(new TypeError("Failed to fetch"))],
+    ])("tries again after a %s", async (_name, fail: () => Promise<Response>) => {
+        const fetcher = vi.fn(respond).mockImplementationOnce(fail).mockImplementationOnce(fail);
+        const loader = new RunLoader(fetcher, "./data", 6, [0, 0]);
+        expect((await loader.load(["sample-lab/202610.jsonl"])).failed).toEqual([]);
+        expect(fetcher).toHaveBeenCalledTimes(3);
+    });
+
+    it("gives up on a file after its last attempt", async () => {
+        const errors = vi.spyOn(console, "error").mockImplementation(() => {});
+        const fetcher = vi.fn(async () => new Response("", { status: 503 }));
+        const loader = new RunLoader(fetcher, "./data", 6, [0, 0]);
+        expect((await loader.load(["sample-lab/202610.jsonl"])).failed).toEqual(["sample-lab/202610.jsonl"]);
+        expect(fetcher).toHaveBeenCalledTimes(3);
+        errors.mockRestore();
     });
 });

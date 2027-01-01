@@ -95,8 +95,18 @@ export function serve(pattern: string | RegExp, body: string | Responder): void 
     routes.unshift([matches, respond]);
 }
 
+/** Holds back every response to a URL matching `pattern` from now on, until the function returned is called. */
+export function hold(pattern: RegExp): () => void {
+    let release = () => {};
+    held = { pattern, released: new Promise<void>((resolve) => (release = resolve)) };
+    return release;
+}
+
+let held: { pattern: RegExp; released: Promise<void> } | null = null;
+
 export const fetch_mock = vi.fn(async (input: RequestInfo | URL): Promise<Response> => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (held?.pattern.test(url)) await held.released;
     in_flight += 1;
     try {
         const route = routes.find(([matches]) => matches(url));
@@ -124,9 +134,10 @@ export async function settle(): Promise<void> {
 
 // ── The page ─────────────────────────────────────────────────────────────────
 
-export const BODY_HTML = readFileSync(resolve(__dirname, "../../src/index.html"), "utf8").match(
-    /<body[^>]*>([\s\S]*)<\/body>/i
-)![1];
+const INDEX_HTML = readFileSync(resolve(__dirname, "../../src/index.html"), "utf8");
+export const BODY_HTML = INDEX_HTML.match(/<body[^>]*>([\s\S]*)<\/body>/i)![1];
+/** The script that runs before anything is painted. */
+export const HEAD_SCRIPT = INDEX_HTML.match(/<script>([\s\S]*?)<\/script>/i)![1];
 
 export interface PageOptions {
     /** The address the page is opened at, e.g. "/?period=90#status". */
@@ -135,6 +146,8 @@ export interface PageOptions {
     theme?: "dark" | "light";
     /** The browser's own preference, offered through matchMedia; absent by default, as in jsdom. */
     prefers_dark?: boolean;
+    /** Runs once the page has started and before its data has loaded. */
+    before_load?: () => void;
 }
 
 /** The fake MediaQueryList the last page was given, if any. */
@@ -219,6 +232,7 @@ export function install_environment(): void {
 export function before_each(): void {
     routes = default_routes();
     in_flight = 0;
+    held = null;
     media_query = null;
     fetch_mock.mockClear();
     plotly.newPlot.mockReset();
@@ -248,7 +262,7 @@ export async function after_each(): Promise<void> {
  * Opens the page: a fresh instance of src/main.ts against a fresh copy of the markup, with the load-time events
  * fired, and waits for it to render.
  */
-export async function load_page({ url = "/", theme, prefers_dark }: PageOptions = {}): Promise<void> {
+export async function load_page({ url = "/", theme, prefers_dark, before_load }: PageOptions = {}): Promise<void> {
     window.history.replaceState({}, "", url);
     localStorage.clear();
     if (theme) localStorage.setItem("theme", theme);
@@ -261,6 +275,7 @@ export async function load_page({ url = "/", theme, prefers_dark }: PageOptions 
     await import("../../src/main.js");
     document.dispatchEvent(new Event("DOMContentLoaded"));
     window.dispatchEvent(new Event("load"));
+    before_load?.();
     await settle();
 }
 

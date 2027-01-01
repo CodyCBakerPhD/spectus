@@ -1,10 +1,9 @@
 import { defineConfig } from "vite";
 import { readFileSync } from "node:fs";
-import { readFile } from "node:fs/promises";
 import { execSync } from "node:child_process";
-import { join, normalize, resolve } from "node:path";
+import { resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { build_manifest } from "../src/scripts/build-data.mjs";
+import { build_manifest, join_month } from "../src/scripts/build-data.mjs";
 
 const { version } = JSON.parse(readFileSync(new URL("../package.json", import.meta.url)));
 const ROOT_DIR = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -28,17 +27,18 @@ function serve_data_branch() {
             server.middlewares.use("/data", async (request, response, next) => {
                 const path = decodeURIComponent((request.url ?? "/").split("?")[0]);
                 try {
+                    const manifest = await build_manifest(records_dir);
                     if (path === "/manifest.json") {
                         response.setHeader("Content-Type", "application/json");
-                        response.end(JSON.stringify(await build_manifest(records_dir)));
+                        response.end(JSON.stringify(manifest));
                         return;
                     }
-                    const file = normalize(join(records_dir, path));
-                    if (!file.startsWith(records_dir) || !file.endsWith(".jsonl")) return next();
+                    const [, owner, month] = path.match(/^\/([^/]+)\/(\d{6})\.jsonl$/) ?? [];
+                    if (owner === undefined) return next();
                     response.setHeader("Content-Type", "text/plain");
-                    response.end(await readFile(file));
-                } catch {
-                    next();
+                    response.end(await join_month(records_dir, manifest, owner, month));
+                } catch (error) {
+                    next(error);
                 }
             });
         },

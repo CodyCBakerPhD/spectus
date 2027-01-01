@@ -14,6 +14,11 @@ export function escape_html(value: string): string {
         .replace(/'/g, "&#39;");
 }
 
+/** Escapes a string for the text of a plot, where Plotly draws tags such as links and knows few entities. */
+export function escape_plot_text(value: string): string {
+    return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 /** A whole number with thousands separators, e.g. "12,345". */
 export function format_count(value: number): string {
     return value.toLocaleString("en-US");

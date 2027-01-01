@@ -8,16 +8,19 @@
 
     <link rel="icon" href="./assets/spectus-logo.svg" type="image/svg+xml">
 
-    <!-- Anti-FOUC: apply the saved theme and suppress transitions before the
-         stylesheet is parsed so the first paint already uses the correct
-         colors and no CSS animations play during initial state setup.
-         NOTE: the defaulting logic (anything other than 'light' → dark) must
-         stay in sync with init_theme() in main.ts. -->
+    <!-- Anti-FOUC: apply the saved theme, or else the browser's preference, and
+         suppress transitions before the stylesheet is parsed so the first
+         paint already uses the correct colors and no CSS animations play
+         during initial state setup.
+         NOTE: the choice of theme must stay in sync with init_theme() in
+         main.ts. -->
     <script>
-      try {
-        const t = localStorage.getItem('theme');
-        document.documentElement.setAttribute('data-theme', t === 'light' ? 'light' : 'dark');
-      } catch {}
+      let theme = null;
+      // Reading it throws where the browser blocks site storage
+      try { theme = localStorage.getItem('theme'); } catch {}
+      if (theme !== 'dark' && theme !== 'light')
+        theme = matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+      document.documentElement.setAttribute('data-theme', theme);
       document.documentElement.classList.add('preload');
     </script>
 

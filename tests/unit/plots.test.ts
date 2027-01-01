@@ -40,6 +40,15 @@ describe("over_time_figure", () => {
         expect((monthly.xaxis as any).title.text).toBe("Month");
     });
 
+    it("counts a few runs in whole numbers, and many in thousands", () => {
+        const axis = (succeeded: number[]) =>
+            over_time_figure({ ...series, counts: { ...series.counts, succeeded } }, "daily", DARK_THEME, 1000).layout
+                .yaxis as any;
+        expect(axis([4, 2])).toMatchObject({ dtick: 1, tickformat: "d" });
+        expect(axis([4000, 2]).tickformat).toBe("~s");
+        expect(axis([4000, 2]).dtick).toBeUndefined();
+    });
+
     it("moves the legend below a narrow plot, and its title down out of the mode bar's row", () => {
         const wide = over_time_figure(series, "daily", DARK_THEME, 1000).layout;
         const narrow = over_time_figure(series, "daily", DARK_THEME, 390).layout;
@@ -90,6 +99,17 @@ describe("status_grid_figure", () => {
         );
         expect(heatmap.text[0][1]).toBe("a/a<br>Week of 2026-10-19<br>No runs");
         expect(heatmap.text[1][1]).toBe("b/b<br>Week of 2026-10-19<br>1 run: 0 succeeded, 1 failed<br>Success rate 0%");
+    });
+
+    it("draws a name holding markup as text", () => {
+        const name = '<a href="https://evil.invalid">Sign in & "view"</a>';
+        const text = '&lt;a href="https://evil.invalid"&gt;Sign in &amp; "view"&lt;/a&gt;';
+        const heatmap = status_grid_figure({ ...grid, rows: [name, "b/b"] }, "daily", DARK_THEME, 1000).data[0] as any;
+        expect(heatmap.y).toEqual([text, "b/b"]);
+        expect(heatmap.text[0][0]).toContain(`${text}<br>2026-10-12`);
+        const groups = [{ key: "a", label: name, durations: [60], median: 60 }];
+        const box = durations_figure(groups, DARK_THEME, false, 1000).data[0] as any;
+        expect([box.name, box.hovertemplate]).toEqual([text, `${text}<br>Median 1m<extra></extra>`]);
     });
 
     it("says how many rows it left out", () => {
