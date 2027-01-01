@@ -1,9 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
+import type { WorkflowRun } from "../../src/data.js";
 import {
     github_link,
     outcome_badge,
     render_sortable_table,
     render_totals,
+    repository_url,
     type TableColumn,
 } from "../../src/tables.js";
 
@@ -88,6 +90,13 @@ describe("github_link", () => {
             '<a class="table-cell-link" href="https://github.com/con/spectus" target="_blank" rel="noopener" title="Go">con/spectus</a>'
         );
         expect(github_link("javascript:alert(1)", "<b>x</b>")).toBe("<span>&lt;b&gt;x&lt;/b&gt;</span>");
+    });
+});
+
+describe("repository_url", () => {
+    it("is the run's address up to its repository", () => {
+        const run = { url: "https://github.com/con/spectus/actions/runs/123" } as WorkflowRun;
+        expect(repository_url(run)).toBe("https://github.com/con/spectus");
     });
 });
 

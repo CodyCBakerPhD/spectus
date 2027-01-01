@@ -38,8 +38,16 @@ import {
     workflow_statuses,
     type WorkflowStatus,
 } from "./stats.js";
-import { github_link, outcome_badge, render_sortable_table, render_totals, type TableColumn } from "./tables.js";
+import {
+    github_link,
+    outcome_badge,
+    render_sortable_table,
+    repository_url,
+    render_totals,
+    type TableColumn,
+} from "./tables.js";
 import type { WorkflowRun } from "./data.js";
+import { read_test_injection } from "./test-injection.js";
 
 declare const __APP_VERSION__: string;
 declare const __GIT_HASH__: string;
@@ -89,7 +97,11 @@ const URL_PARAMS: Record<keyof State, string> = {
 };
 
 const state: State = { ...DEFAULTS };
-const loader = new RunLoader();
+/** Null unless the page was opened through a `?test&...` link. */
+const injection = read_test_injection(window.location.search);
+const loader = new RunLoader(
+    injection?.sample_data ? async (url) => (await import("./sample-data.js")).sample_response(url) : undefined
+);
 let manifest: Manifest | null = null;
 let manifest_error: string | null = null;
 /** The runs of the current selection and period, before the event filter; null until loaded. */
@@ -200,12 +212,15 @@ function ensure_option(select_id: string, value: string, label: string) {
     select.value = value;
 }
 
+/** Writes the settings to the URL, leaving alone what else it carries, such as `?test`. */
 function push_url() {
-    const params = new URLSearchParams();
+    const params = new URLSearchParams(window.location.search);
     for (const key of Object.keys(DEFAULTS) as Array<keyof State>) {
         if (state[key] !== DEFAULTS[key]) params.set(URL_PARAMS[key], String(state[key]));
+        else params.delete(URL_PARAMS[key]);
     }
-    const query = params.toString();
+    // A bare `?test` stays bare, rather than becoming `?test=`
+    const query = params.toString().replace(/=(?=&|$)/g, "");
     window.history.pushState({}, "", window.location.pathname + (query ? `?${query}` : "") + window.location.hash);
 }
 
@@ -487,7 +502,7 @@ function render_tables() {
             {
                 label: "Repository",
                 sort_value: (row) => row.repository,
-                render: (row) => github_link(`https://github.com/${row.repository}`, row.repository),
+                render: (row) => github_link(repository_url(row.latest), row.repository),
                 align_left: true,
             },
             {
@@ -564,6 +579,10 @@ function render_all() {
     const totals_element = document.getElementById("totals");
     if (totals_element) render_totals(totals_element, totals(visible_runs()));
     if (manifest_error) set_status(manifest_error);
+    else if (manifest && injection?.sample_data)
+        set_status(
+            `Sample data as of ${format_timestamp(new Date(manifest.generated_at))}. None of these runs are real.`
+        );
     else if (manifest)
         set_status(
             `Data as of ${format_timestamp(new Date(manifest.generated_at))} ` +

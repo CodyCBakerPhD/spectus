@@ -108,6 +108,8 @@ jobs:
           message: |
             :rocket: Preview of ${{ github.event.workflow_run.head_sha }}: ${{ steps.preview.outputs.preview-url }}
 
+            With made-up runs to look at: ${{ steps.preview.outputs.preview-url }}?test&sample_data=true
+
             It will be live once the [GitHub Pages deployment](${{ github.server_url }}/${{ github.repository }}/deployments) finishes.
 
       - name: Comment preview removal

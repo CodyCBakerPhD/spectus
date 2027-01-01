@@ -2,8 +2,8 @@ import rawHTML from "../src/index.html?raw";
 import { latest_records, parse_jsonl } from "../src/data.ts";
 import { format_count, format_duration, format_percent } from "../src/format.ts";
 import { filter_runs, outcome_of, totals, workflow_statuses } from "../src/stats.ts";
-import { github_link, outcome_badge, render_sortable_table, render_totals } from "../src/tables.ts";
-import { DATA_FILES, GENERATED_AT } from "../tests/fixtures/mock-data.js";
+import { github_link, outcome_badge, render_sortable_table, render_totals, repository_url } from "../src/tables.ts";
+import { DATA_FILES, GENERATED_AT } from "../src/sample-data.ts";
 
 export default {
     title: "Spectus/Sections",
@@ -30,7 +30,7 @@ function themed(theme, html) {
     };
 }
 
-// The last 30 days of the fixture the Playwright suites render the page from
+// The last 30 days of the sample records that `?test&sample_data=true` shows
 const END = new Date(GENERATED_AT);
 const RUNS = filter_runs(latest_records(Object.values(DATA_FILES).flatMap((text) => parse_jsonl(text))), {
     start: new Date(END.getTime() - 30 * 86400000),
@@ -65,7 +65,7 @@ const STATUS_COLUMNS = [
     {
         label: "Repository",
         sort_value: (row) => row.repository,
-        render: (row) => github_link(`https://github.com/${row.repository}`, row.repository),
+        render: (row) => github_link(repository_url(row.latest), row.repository),
         align_left: true,
     },
     { label: "Workflow", sort_value: (row) => row.workflow, render: (row) => row.workflow, align_left: true },

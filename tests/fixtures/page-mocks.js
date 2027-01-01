@@ -1,16 +1,20 @@
 import { expect } from "@playwright/test";
-import { DATA_FILES, MANIFEST } from "./mock-data.js";
+import { DATA_FILES, MANIFEST } from "../../src/sample-data.ts";
 
-// This module is shared by every Playwright suite that needs the page rendered against fixed content: the
-// integration, Chromatic, and screenshot-comparison runs all import it.
+// This module is shared by every Playwright suite: the integration, Chromatic, and screenshot-comparison runs.
 
-/** A moment shortly after the mock data was bundled, which the page's clock is fixed at. */
+/**
+ * The page drawn from its built-in sample records, which every suite opens: the same link works on the deployed site
+ * and in a pull request's preview.
+ */
+export const SAMPLE_PAGE = "/?test&sample_data=true";
+
+/** A moment shortly after the sample data claims to have been bundled, for a page opened without the link above. */
 export const MOCK_NOW = new Date("2026-10-17T12:30:00Z");
 
 /**
- * Registers Playwright route handlers that answer every request for the bundled data with the fixture of
- * mock-data.js (shared with the jsdom harness), so that the page is always drawn from the same records and never
- * from whatever a local checkout of the data branch holds.  Must be called before page.goto().
+ * Answers every request for the bundled data with the sample records, for the tests of how the page reads it over the
+ * network.  Everything else opens SAMPLE_PAGE.  Must be called before page.goto().
  */
 export async function setupDataMocks(page) {
     await page.route("**/data/manifest.json", (route) =>

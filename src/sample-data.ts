@@ -1,17 +1,24 @@
-// Static fixture data standing in for the records the page fetches.
-//
-// Shared by every suite that renders the page against fixed content: the Playwright suites mock the network with it
-// (see page-mocks.js) and the jsdom harness serves it from a stubbed fetch, so a change here reaches both.  The runs
-// are generated from a fixed seed, so snapshots and assertions are never affected by live data changing between runs.
+/**
+ * Made-up records for `?test&sample_data=true` (see test-injection.ts), standing in for what the page would fetch.
+ *
+ * The page loads this module only when asked to, and answers its own requests from it, so sample runs go through the
+ * same parsing, statistics, and drawing as real ones.  Every test suite and story renders from the same records.
+ *
+ * They are recognizably fake, since the deployed site can show them: owners and people are named as samples, and runs
+ * link to an address that never resolves (`.invalid`), which the page shows as plain text.  They are generated from a
+ * fixed seed, so they are the same on every load.
+ */
 
-/** When the mock data was bundled, which is where the page's time window ends. */
+import { DATA_URL, type Manifest, type WorkflowRun } from "./data.js";
+
+/** When the sample data claims to have been bundled, which is where the page's time window ends. */
 export const GENERATED_AT = "2026-10-17T12:00:00Z";
 
 const DAY_MS = 86400000;
 const DAYS = 100;
 
-// A small, seeded pseudo-random generator (mulberry32), so every suite sees the same runs.
-function random_generator(seed) {
+// A small, seeded pseudo-random generator (mulberry32), so every load sees the same runs.
+function random_generator(seed: number): () => number {
     let state = seed;
     return () => {
         state = (state + 0x6d2b79f5) | 0;
@@ -21,13 +28,24 @@ function random_generator(seed) {
     };
 }
 
+interface SampleWorkflow {
+    repository: string;
+    name: string;
+    path: string;
+    per_day: number;
+    events: string[];
+    failure: number;
+    minutes: number;
+    failing_since?: number;
+}
+
 /**
- * The workflows of the mock repositories: how many runs each has a day, how they are triggered, how often they fail,
+ * The workflows of the sample repositories: how many runs each has a day, how they are triggered, how often they fail,
  * and how long they take.  `failing_since` makes a workflow fail on every run from that many days before the end.
  */
-const WORKFLOWS = [
+const WORKFLOWS: SampleWorkflow[] = [
     {
-        repository: "con/spectus",
+        repository: "sample-lab/pipeline",
         name: "Tests",
         path: "tests.yml",
         per_day: 3,
@@ -36,25 +54,25 @@ const WORKFLOWS = [
         minutes: 6,
     },
     {
-        repository: "con/spectus",
-        name: "Scan workflow runs",
-        path: "scan-workflow-runs.yml",
+        repository: "sample-lab/pipeline",
+        name: "Collect",
+        path: "collect.yml",
         per_day: 2,
         events: ["schedule"],
         failure: 0.02,
         minutes: 3,
     },
     {
-        repository: "con/spectus",
-        name: "Keep scheduled workflows alive",
-        path: "keepalive_scheduled_workflows.yml",
+        repository: "sample-lab/pipeline",
+        name: "Weekly cleanup",
+        path: "weekly-cleanup.yml",
         per_day: 1 / 7,
         events: ["schedule"],
         failure: 0,
         minutes: 1,
     },
     {
-        repository: "con/datalad-usage-dashboard",
+        repository: "sample-lab/dashboard",
         name: "Update",
         path: "update.yml",
         per_day: 1,
@@ -63,7 +81,7 @@ const WORKFLOWS = [
         minutes: 25,
     },
     {
-        repository: "dandi/dandi-cli",
+        repository: "sample-org/command-line",
         name: "Tests",
         path: "test.yml",
         per_day: 2,
@@ -72,7 +90,7 @@ const WORKFLOWS = [
         minutes: 18,
     },
     {
-        repository: "dandi/dandi-cli",
+        repository: "sample-org/command-line",
         name: "Lint",
         path: "lint.yml",
         per_day: 1.5,
@@ -81,7 +99,7 @@ const WORKFLOWS = [
         minutes: 1,
     },
     {
-        repository: "dandi/dandi-archive",
+        repository: "sample-org/api-server",
         name: "CI",
         path: "ci.yml",
         per_day: 2,
@@ -90,7 +108,7 @@ const WORKFLOWS = [
         minutes: 12,
     },
     {
-        repository: "dandi/dandi-archive",
+        repository: "sample-org/api-server",
         name: "Nightly",
         path: "nightly.yml",
         per_day: 1,
@@ -100,7 +118,7 @@ const WORKFLOWS = [
         failing_since: 5,
     },
     {
-        repository: "dandi/dandi-schema",
+        repository: "sample-org/schema",
         name: "Tests",
         path: "tests.yml",
         per_day: 0.5,
@@ -112,14 +130,14 @@ const WORKFLOWS = [
 
 const OTHER_CONCLUSIONS = ["cancelled", "cancelled", "skipped", "timed_out", "action_required", "startup_failure"];
 
-function iso(milliseconds) {
+function iso(milliseconds: number): string {
     return new Date(milliseconds).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-function generate_runs() {
+function generate_runs(): WorkflowRun[] {
     const random = random_generator(20261017);
     const end = Date.parse(GENERATED_AT);
-    const runs = [];
+    const runs: WorkflowRun[] = [];
     let id = 18000000000;
     for (const workflow of WORKFLOWS) {
         let run_number = 1;
@@ -156,8 +174,8 @@ function generate_runs() {
                     duration_seconds: timed ? seconds : null,
                     head_branch: event === "pull_request" ? `feature-${run_number % 7}` : "main",
                     head_sha: id.toString(16).padStart(40, "0").slice(-40),
-                    actor: event === "schedule" ? null : ["octocat", "yarikoptic", "CodyCBakerPhD"][run_number % 3],
-                    url: `https://github.com/${workflow.repository}/actions/runs/${id}`,
+                    actor: event === "schedule" ? null : `sample-user-${(run_number % 3) + 1}`,
+                    url: `https://github.invalid/${workflow.repository}/actions/runs/${id}`,
                 });
             }
         }
@@ -172,23 +190,22 @@ function generate_runs() {
     return runs.sort((a, b) => a.created_at.localeCompare(b.created_at) || a.id - b.id);
 }
 
-export const RUNS = generate_runs();
+const RUNS = generate_runs();
 
-// A failed run of con/spectus that was re-run and passed: recorded twice, the later record superseding the earlier.
-const RERUN = RUNS.find((run) => run.repository === "con/spectus" && run.created_at >= "2026-10-10");
+// A failed run that was re-run and passed: recorded twice, the later record superseding the earlier.
+const RERUN = RUNS.find((run) => run.repository === "sample-lab/pipeline" && run.created_at >= "2026-10-10")!;
 export const RERUN_ID = RERUN.id;
-const RERUN_RECORDS = [
+const RERUN_RECORDS: WorkflowRun[] = [
     { ...RERUN, conclusion: "failure" },
     { ...RERUN, conclusion: "success", updated_at: iso(Date.parse(RERUN.updated_at) + 3600000) },
 ];
 
-function minute_key(run) {
+function minute_key(run: WorkflowRun): string {
     return run.created_at.slice(0, 16);
 }
 
-function build_files() {
-    /** @type {Record<string, string>} */
-    const files = {};
+function build_files(): Record<string, string> {
+    const files: Record<string, string> = {};
     const records = [...RUNS.filter((run) => run.id !== RERUN_ID), ...RERUN_RECORDS];
     for (const run of records) {
         const path = `${run.repository}/${run.created_at.slice(0, 4)}${run.created_at.slice(5, 7)}.jsonl`;
@@ -197,17 +214,11 @@ function build_files() {
     return files;
 }
 
-/**
- * The text of each data file, by its path under `data/`.
- * @type {Record<string, string>}
- */
+/** The text of each data file, by its path under `data/`. */
 export const DATA_FILES = build_files();
 
-/**
- * The manifest the deploy would write for these files.
- * @type {{ generated_at: string, repositories: Record<string, string[]> }}
- */
-export const MANIFEST = {
+/** The manifest the deploy would write for these files. */
+export const MANIFEST: Manifest = {
     generated_at: GENERATED_AT,
     repositories: Object.fromEntries(
         [...new Set(Object.keys(DATA_FILES).map((path) => path.slice(0, path.lastIndexOf("/"))))]
@@ -221,3 +232,10 @@ export const MANIFEST = {
             ])
     ),
 };
+
+/** Answers a request for the bundled data the way the deployed site would, from the sample records. */
+export function sample_response(url: string): Response {
+    const path = url.slice(`${DATA_URL}/`.length);
+    if (path === "manifest.json") return new Response(JSON.stringify(MANIFEST));
+    return path in DATA_FILES ? new Response(DATA_FILES[path]) : new Response("", { status: 404 });
+}

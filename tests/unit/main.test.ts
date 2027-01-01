@@ -26,7 +26,7 @@ import {
 import { latest_records, parse_jsonl } from "../../src/data.js";
 import { format_count, format_percent } from "../../src/format.js";
 import { filter_runs, totals as compute_totals } from "../../src/stats.js";
-import { DATA_FILES, GENERATED_AT } from "../fixtures/mock-data.js";
+import { DATA_FILES, GENERATED_AT } from "../../src/sample-data.js";
 
 // The stub is taken from the global the harness keeps it in (see PLOTLY_STUB_GLOBAL)
 vi.mock("plotly.js-dist-min", () => ({ default: (globalThis as any).__page_harness_plotly__ }));
@@ -54,13 +54,13 @@ describe("page load", () => {
         await load_page();
         expect(selector_options()).toEqual([
             ["all", "All repositories (5)"],
-            ["con", "con (all 2)"],
-            ["con/datalad-usage-dashboard", "con/datalad-usage-dashboard"],
-            ["con/spectus", "con/spectus"],
-            ["dandi", "dandi (all 3)"],
-            ["dandi/dandi-archive", "dandi/dandi-archive"],
-            ["dandi/dandi-cli", "dandi/dandi-cli"],
-            ["dandi/dandi-schema", "dandi/dandi-schema"],
+            ["sample-lab", "sample-lab (all 2)"],
+            ["sample-lab/dashboard", "sample-lab/dashboard"],
+            ["sample-lab/pipeline", "sample-lab/pipeline"],
+            ["sample-org", "sample-org (all 3)"],
+            ["sample-org/api-server", "sample-org/api-server"],
+            ["sample-org/command-line", "sample-org/command-line"],
+            ["sample-org/schema", "sample-org/schema"],
         ]);
         expect(document.querySelectorAll("#repository_selector optgroup").length).toBe(2);
     });
@@ -90,11 +90,11 @@ describe("page load", () => {
         expect(last_plot("over_time_plot").data.map((trace) => trace.type)).toEqual(["bar", "bar", "bar", "bar"]);
         expect(last_plot("grid_plot").data[0].type).toBe("heatmap");
         expect(last_plot("grid_plot").data[0].y).toEqual([
-            "con/datalad-usage-dashboard",
-            "con/spectus",
-            "dandi/dandi-archive",
-            "dandi/dandi-cli",
-            "dandi/dandi-schema",
+            "sample-lab/dashboard",
+            "sample-lab/pipeline",
+            "sample-org/api-server",
+            "sample-org/command-line",
+            "sample-org/schema",
         ]);
         expect(last_plot("durations_plot").data).toHaveLength(9);
         expect(last_plot("over_time_plot").config).toMatchObject({ displaylogo: false, responsive: true });
@@ -114,11 +114,21 @@ describe("page load", () => {
         ]);
         const rows = table_rows("status_table");
         expect(rows).toHaveLength(9);
-        expect(rows[0].slice(0, 3)).toEqual(["dandi/dandi-archive", "Nightly", "Failed"]);
+        expect(rows[0].slice(0, 3)).toEqual(["sample-org/api-server", "Nightly", "Failed"]);
         expect(rows.slice(1).every((row) => row[2] !== "Failed")).toBe(true);
-        const link = query<HTMLAnchorElement>("#status_table tbody tr td:nth-child(4) a");
-        expect(link.href).toMatch(/^https:\/\/github\.com\/dandi\/dandi-archive\/actions\/runs\/\d+$/);
-        expect(link.title).toMatch(/^#\d+ on main, 2026-10-1\d \d\d:\d\d UTC$/);
+    });
+
+    it("links each repository and its latest run to GitHub", async () => {
+        serve(
+            /\.jsonl$/,
+            (url) => new Response(DATA_FILES[url.slice("./data/".length)].replaceAll("github.invalid", "github.com"))
+        );
+        await load_page();
+        const repository = query<HTMLAnchorElement>("#status_table tbody tr td:nth-child(1) a");
+        expect(repository.href).toBe("https://github.com/sample-org/api-server");
+        const latest = query<HTMLAnchorElement>("#status_table tbody tr td:nth-child(4) a");
+        expect(latest.href).toMatch(/^https:\/\/github\.com\/sample-org\/api-server\/actions\/runs\/\d+$/);
+        expect(latest.title).toMatch(/^#\d+ on main, 2026-10-1\d \d\d:\d\d UTC$/);
     });
 
     it("stamps the version and commit in the footer, and links the repository it was built from", async () => {
@@ -149,9 +159,9 @@ describe("page load", () => {
 describe("controls", () => {
     it("narrows everything to one repository, with a grid row per workflow", async () => {
         await load_page();
-        change("repository_selector", "dandi/dandi-archive");
+        change("repository_selector", "sample-org/api-server");
         await settle();
-        expect(url_params().get("repo")).toBe("dandi/dandi-archive");
+        expect(url_params().get("repo")).toBe("sample-org/api-server");
         expect(totals()[4]).toEqual(["Repositories", "1"]);
         expect(table_rows("status_table").map((row) => row[1])).toEqual(["Nightly", "CI"]);
         expect(last_plot("grid_plot").data[0].y).toEqual(["CI", "Nightly"]);
@@ -160,11 +170,11 @@ describe("controls", () => {
 
     it("narrows everything to one owner", async () => {
         await load_page();
-        change("repository_selector", "con");
+        change("repository_selector", "sample-lab");
         await settle();
-        const expected = expected_totals(30, (run) => run.repository.startsWith("con/"));
+        const expected = expected_totals(30, (run) => run.repository.startsWith("sample-lab/"));
         expect(totals()[0]).toEqual(["Runs", format_count(expected.runs)]);
-        expect(fetched_urls().filter((url) => url.includes("/dandi/"))).toHaveLength(6);
+        expect(fetched_urls().filter((url) => url.includes("/sample-org/"))).toHaveLength(6);
     });
 
     it("reaches further back over a longer period, loading the months it needs", async () => {
@@ -229,9 +239,11 @@ describe("controls", () => {
         choose("status_show", "failing");
         await settle();
         expect(url_params().get("status")).toBe("failing");
-        expect(table_rows("status_table").map((row) => row.slice(0, 2))).toEqual([["dandi/dandi-archive", "Nightly"]]);
+        expect(table_rows("status_table").map((row) => row.slice(0, 2))).toEqual([
+            ["sample-org/api-server", "Nightly"],
+        ]);
 
-        change("repository_selector", "con/spectus");
+        change("repository_selector", "sample-lab/pipeline");
         await settle();
         expect(table_rows("status_table")).toEqual([["No workflow's latest run failed."]]);
     });
@@ -309,9 +321,9 @@ describe("controls", () => {
 describe("URL", () => {
     it("opens on the settings it names", async () => {
         await load_page({
-            url: "/?repo=dandi&period=7&over_time=table&aggregation=weekly&status=failing&grid=weekly&durations=table&log=true&event=push",
+            url: "/?repo=sample-org&period=7&over_time=table&aggregation=weekly&status=failing&grid=weekly&durations=table&log=true&event=push",
         });
-        expect(by_id<HTMLSelectElement>("repository_selector").value).toBe("dandi");
+        expect(by_id<HTMLSelectElement>("repository_selector").value).toBe("sample-org");
         expect(query<HTMLInputElement>('input[name="period"]:checked').value).toBe("7");
         expect(query<HTMLInputElement>('input[name="aggregation"]:checked').value).toBe("weekly");
         expect(query<HTMLInputElement>('input[name="status_show"]:checked').value).toBe("failing");
@@ -413,7 +425,7 @@ describe("failures", () => {
         expect(by_id("data_status").textContent).toBe("Failed to load the workflow runs.");
         expect(by_id("grid_plot").textContent).toBe("Failed to load the workflow runs.");
 
-        serve(/\.jsonl$/, (url) => new Response(DATA_FILES[url.slice("./data/".length) as keyof typeof DATA_FILES]));
+        serve(/\.jsonl$/, (url) => new Response(DATA_FILES[url.slice("./data/".length)]));
         choose("period", "7");
         await settle();
         expect(by_id("data_status").textContent).toMatch(/^Data as of/);
@@ -438,10 +450,10 @@ describe("failures", () => {
 
     it("draws only the latest of overlapping loads", async () => {
         await load_page();
-        change("repository_selector", "con/spectus");
-        change("repository_selector", "dandi/dandi-cli");
+        change("repository_selector", "sample-lab/pipeline");
+        change("repository_selector", "sample-org/command-line");
         await settle();
-        expect(table_rows("status_table").every((row) => row[0] === "dandi/dandi-cli")).toBe(true);
+        expect(table_rows("status_table").every((row) => row[0] === "sample-org/command-line")).toBe(true);
     });
 
     it("says there is nothing to time when no run has a duration", async () => {
@@ -455,5 +467,40 @@ describe("failures", () => {
         await load_page();
         expect(by_id("durations_plot").textContent).toBe("No timed runs in this period.");
         expect(totals()[5]).toEqual(["Median duration", "—"]);
+    });
+});
+
+// ── Live smoke-test links ────────────────────────────────────────────────────
+
+describe("?test&sample_data=true", () => {
+    /** The sample records are loaded on demand, which `settle` does not see as a request. */
+    const sampled = () => vi.waitFor(() => expect(last_plot("grid_plot").data[0].type).toBe("heatmap"));
+
+    it("draws the page from the sample records without a request, and says that they are not real", async () => {
+        await load_page({ url: "/?test&sample_data=true" });
+        await sampled();
+        expect(fetched_urls()).toEqual([]);
+        expect(totals()[0]).toEqual(["Runs", format_count(expected_totals(30).runs)]);
+        expect(by_id("data_status").textContent).toBe(
+            "Sample data as of 2026-10-17 12:00 UTC. None of these runs are real."
+        );
+        expect(document.querySelectorAll("#status_table a")).toHaveLength(0);
+    });
+
+    it("keeps the link's parameters as the settings change", async () => {
+        await load_page({ url: "/?test&sample_data=true" });
+        await sampled();
+        choose("period", "90");
+        await settle();
+        expect(window.location.search).toBe("?test&sample_data=true&period=90");
+        choose("period", "30");
+        await settle();
+        expect(window.location.search).toBe("?test&sample_data=true");
+    });
+
+    it("changes nothing with ?test alone", async () => {
+        await load_page({ url: "/?test" });
+        expect(fetched_urls()[0]).toBe("./data/manifest.json");
+        expect(by_id("data_status").textContent).toMatch(/^Data as of/);
     });
 });

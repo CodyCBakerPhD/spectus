@@ -2,6 +2,7 @@
  * HTML tables: the totals summary and the sortable tables each section offers in place of, or beside, its plot.
  */
 
+import type { WorkflowRun } from "./data.js";
 import { escape_html, format_count, format_duration, format_percent } from "./format.js";
 import { OUTCOME_ICONS, OUTCOME_LABELS, type Outcome, type Totals } from "./stats.js";
 
@@ -109,6 +110,11 @@ export function outcome_badge(outcome: Outcome): string {
         `<span class="outcome-badge outcome-${outcome}" data-icon="${OUTCOME_ICONS[outcome]}">` +
         `${escape_html(OUTCOME_LABELS[outcome])}</span>`
     );
+}
+
+/** The page of the repository a run belongs to, taken from the run's own address. */
+export function repository_url(run: WorkflowRun): string {
+    return run.url.replace(/\/actions\/runs\/.*$/, "");
 }
 
 /** A link to a page on GitHub, or the bare text if the address is not one. */

@@ -3,9 +3,8 @@ import {
     expectModeBarClearOfTitles,
     expectNoHorizontalOverflow,
     expectPlotsRendered,
-    fixClock,
     mockVersion,
-    setupDataMocks,
+    SAMPLE_PAGE,
     waitForPlotsToRender,
 } from "../fixtures/page-mocks.js";
 
@@ -35,12 +34,10 @@ test.describe("Spectus Workflow Runs Page", () => {
         for (const theme of ["dark", "light"]) {
             test(`${theme} theme — ${viewport.name}`, async ({ page }, testInfo) => {
                 await page.setViewportSize({ width: viewport.width, height: viewport.height });
-                await setupDataMocks(page);
-                await fixClock(page);
                 await page.addInitScript((theme) => {
                     localStorage.setItem("theme", theme);
                 }, theme);
-                await page.goto("/");
+                await page.goto(SAMPLE_PAGE);
                 await waitForPlotsToRender(page);
                 await mockVersion(page);
                 await expectPlotsRendered(page);

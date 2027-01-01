@@ -11,7 +11,7 @@
 import { expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { DATA_FILES, MANIFEST } from "../fixtures/mock-data.js";
+import { DATA_FILES, MANIFEST } from "../../src/sample-data.js";
 
 // ── Plotly stub ──────────────────────────────────────────────────────────────
 
@@ -77,10 +77,7 @@ const data_path = (url: string): string => url.slice("./data/".length);
 function default_routes(): Route[] {
     return [
         [(url) => url === "./data/manifest.json", () => ok(JSON.stringify(MANIFEST))],
-        [
-            (url) => url.startsWith("./data/") && data_path(url) in DATA_FILES,
-            (url) => ok(DATA_FILES[data_path(url) as keyof typeof DATA_FILES]),
-        ],
+        [(url) => url.startsWith("./data/") && data_path(url) in DATA_FILES, (url) => ok(DATA_FILES[data_path(url)])],
     ];
 }
 

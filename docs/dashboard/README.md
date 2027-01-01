@@ -32,6 +32,18 @@ Optional repository secrets, as for dandi/usage-page:
 - `CHROMATIC_STORYBOOK_PROJECT_TOKEN` and `CHROMATIC_PLAYWRIGHT_PROJECT_TOKEN`, to publish to [Chromatic](https://www.chromatic.com); without them, the upload is skipped;
 - `MAIL_USERNAME`, `MAIL_PASSWORD`, and `MAIL_TO`, for the emails about failing daily and weekly tests and npm audits: the Gmail account they are sent from, its app password, and who receives them.
 
+## Live testing
+
+Like the brain-bbqs HEARTH apps, the page takes `?test&...` parameters that put it into a known state, on the deployed site, in a pull request's preview, or locally:
+
+| URL | Expected appearance |
+| --- | --- |
+| `?test&sample_data=true` | The whole dashboard drawn from made-up records of five repositories under `sample-lab` and `sample-org`, with one workflow failing and a line under the totals saying that none of it is real. |
+
+Only the request for the data is replaced, so everything after it is the real page.
+The parameters stay in the URL as settings change, and combine with them: `?test&sample_data=true&period=90&status=failing`.
+`?test` alone changes nothing.
+
 ## Development
 
 ```bash
@@ -53,7 +65,7 @@ npm run test:chromatic     # snapshots for Chromatic, at five viewports in both 
 npm run storybook          # the Storybook stories
 ```
 
-Every suite renders the page from the same generated fixture, `tests/fixtures/mock-data.js`.
+Every suite renders the page from the same made-up records, `src/sample-data.ts`, and the Playwright suites do so through the [live testing](#live-testing) link.
 The unit tests cover the page's entry module (`src/main.ts`) as well as its helpers: `tests/unit/page-harness.ts` loads the page's markup into jsdom, stands in for Plotly and for the network, and drives the page through its controls.
 
 Playwright is pinned to an exact version, since each version brings its own Chromium and the screenshot baselines depend on how that draws.

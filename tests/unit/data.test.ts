@@ -9,7 +9,7 @@ import {
     select_repositories,
     type WorkflowRun,
 } from "../../src/data.js";
-import { DATA_FILES, MANIFEST, RERUN_ID } from "../fixtures/mock-data.js";
+import { DATA_FILES, MANIFEST, RERUN_ID } from "../../src/sample-data.js";
 
 const manifest: Manifest = {
     generated_at: "2026-10-17T12:00:00Z",
@@ -101,7 +101,7 @@ describe("latest_records", () => {
 describe("RunLoader", () => {
     const respond = (url: string): Promise<Response> => {
         if (url === "./data/manifest.json") return Promise.resolve(new Response(JSON.stringify(MANIFEST)));
-        const text = DATA_FILES[url.slice("./data/".length) as keyof typeof DATA_FILES];
+        const text = DATA_FILES[url.slice("./data/".length)];
         return Promise.resolve(text ? new Response(text) : new Response("", { status: 404 }));
     };
 
@@ -117,7 +117,11 @@ describe("RunLoader", () => {
     it("loads each file once, however often it is asked for", async () => {
         const fetcher = vi.fn(respond);
         const loader = new RunLoader(fetcher, "./data", 2);
-        const paths = ["con/spectus/202609.jsonl", "con/spectus/202610.jsonl", "dandi/dandi-cli/202610.jsonl"];
+        const paths = [
+            "sample-lab/pipeline/202609.jsonl",
+            "sample-lab/pipeline/202610.jsonl",
+            "sample-org/command-line/202610.jsonl",
+        ];
         const first = await loader.load(paths);
         const second = await loader.load(paths.slice(0, 1));
         expect(fetcher).toHaveBeenCalledTimes(3);
@@ -129,9 +133,11 @@ describe("RunLoader", () => {
         let fail = true;
         const fetcher = vi.fn(async (url: string) => (fail ? new Response("", { status: 503 }) : respond(url)));
         const loader = new RunLoader(fetcher);
-        await expect(loader.load(["con/spectus/202610.jsonl"])).rejects.toThrow("con/spectus/202610.jsonl (503)");
+        await expect(loader.load(["sample-lab/pipeline/202610.jsonl"])).rejects.toThrow(
+            "sample-lab/pipeline/202610.jsonl (503)"
+        );
         fail = false;
-        expect((await loader.load(["con/spectus/202610.jsonl"])).length).toBeGreaterThan(0);
+        expect((await loader.load(["sample-lab/pipeline/202610.jsonl"])).length).toBeGreaterThan(0);
         expect(fetcher).toHaveBeenCalledTimes(2);
     });
 });

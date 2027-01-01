@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { fixClock, setupDataMocks, waitForPlotsToRender } from "../fixtures/page-mocks.js";
+import { SAMPLE_PAGE, waitForPlotsToRender } from "../fixtures/page-mocks.js";
 
 // ── Why this suite exists ────────────────────────────────────────────────────
 //
@@ -85,14 +85,12 @@ for (const viewport of VIEWPORTS) {
     for (const theme of ["dark", "light"]) {
         test(`plots — ${theme} — ${viewport.name}`, async ({ page }) => {
             await page.setViewportSize({ width: viewport.width, height: viewport.height });
-            await setupDataMocks(page);
-            await fixClock(page);
             await page.addInitScript((theme) => localStorage.setItem("theme", theme), theme);
-            await page.goto("/");
+            await page.goto(SAMPLE_PAGE);
             await waitForPlotsToRender(page);
             await page.evaluate(() => document.fonts.ready);
-            // Out of the way of every plot, so that no hover label or mode bar is drawn
-            await page.mouse.move(0, 0);
+            // Below the plot, which is pinned to the top-left corner, so that no hover label or mode bar is drawn
+            await page.mouse.move(viewport.width - 1, viewport.height - 1);
 
             for (const id of PLOTS) {
                 const unpin = await pinToViewportCorner(page, id);
