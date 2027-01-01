@@ -34,6 +34,8 @@ function run(fields: Partial<WorkflowRun> = {}): WorkflowRun {
         conclusion: "success",
         created_at: "2026-10-15T10:00:00Z",
         updated_at: "2026-10-15T10:05:00Z",
+        scheduled_for: null,
+        triggered_at: "2026-10-15T10:00:00Z",
         started_at: "2026-10-15T10:00:10Z",
         completed_at: "2026-10-15T10:05:00Z",
         duration_seconds: 290,
@@ -225,9 +227,8 @@ describe("cell_state", () => {
     it.each([
         [0, 0, "none"],
         [3, 0, "passing"],
-        [3, 1, "some_failed"],
-        [1, 1, "mostly_failed"],
-        [0, 2, "mostly_failed"],
+        [30, 1, "failed"],
+        [0, 2, "failed"],
     ])("calls %s succeeded and %s failed %s", (succeeded, failed, state) => {
         expect(cell_state(succeeded, failed)).toBe(state);
     });
@@ -248,7 +249,7 @@ describe("build_status_grid", () => {
         expect(grid.bins).toEqual(["2026-10-14", "2026-10-15"]);
         expect(grid.cells.map((row) => row.map((cell) => cell.state))).toEqual([
             ["none", "none"],
-            ["mostly_failed", "none"],
+            ["failed", "none"],
         ]);
         expect(grid.cells[0][1]).toEqual({ state: "none", succeeded: 0, failed: 0, runs: 1 });
         expect(grid.hidden_rows).toBe(0);
@@ -277,7 +278,7 @@ describe("build_status_grid", () => {
         const grid = build_status_grid(runs, start, end, "daily");
         expect(grid.rows).toEqual(["CI (a.yml)", "CI (b.yml)", "Website"]);
         expect(grid.cells.map((row) => [row[1].state, row[1].runs])).toEqual([
-            ["mostly_failed", 1],
+            ["failed", 1],
             ["passing", 1],
             ["passing", 2],
         ]);

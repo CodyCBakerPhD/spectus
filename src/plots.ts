@@ -7,7 +7,7 @@
  */
 
 import type { Data, Layout } from "plotly.js";
-import { escape_plot_text, format_count, format_duration, format_percent } from "./format.js";
+import { escape_plot_text, format_average, format_count, format_duration, format_percent } from "./format.js";
 import {
     type Aggregation,
     type CellState,
@@ -21,6 +21,15 @@ import {
     type StatusGrid,
     success_rate,
 } from "./stats.js";
+import {
+    format_minute,
+    type Lanes,
+    type Span,
+    SPANS,
+    type Timing,
+    type TimingLane,
+    type TimingSlot,
+} from "./timing.js";
 
 /** The page's colors, mirroring the custom properties of styles.css. */
 export interface Theme {
@@ -32,6 +41,10 @@ export interface Theme {
     text_secondary: string;
     /** The single hue of one-series charts, from the blue of the categorical palette. */
     series: string;
+    /** What is shown only as context for that series: a neutral gray, apart from it in any kind of color vision. */
+    context: string;
+    /** Runs waiting to start, from the orange of the categorical palette. */
+    waiting: string;
     /** A grid cell without runs, one step off the surface. */
     empty_cell: string;
 }
@@ -44,6 +57,8 @@ export const DARK_THEME: Theme = {
     text: "#e0e0e0",
     text_secondary: "#a0a0b0",
     series: "#3987e5",
+    context: "#75737c",
+    waiting: "#eb6834",
     empty_cell: "#1f2c4c",
 };
 
@@ -55,16 +70,17 @@ export const LIGHT_THEME: Theme = {
     text: "#1a1a2e",
     text_secondary: "#5a6580",
     series: "#2a78d6",
+    context: "#8f8f99",
+    waiting: "#eb6834",
     empty_cell: "#eef1f5",
 };
 
-/** The colors of the status grid's cell states: nothing, all passed, some failed, mostly failed. */
+/** The colors of the status grid's cell states: nothing, all passed, any failed. */
 export function cell_colors(theme: Theme): Record<CellState, string> {
     return {
         none: theme.empty_cell,
         passing: OUTCOME_COLORS.succeeded,
-        some_failed: OUTCOME_COLORS.other,
-        mostly_failed: OUTCOME_COLORS.failed,
+        failed: OUTCOME_COLORS.failed,
     };
 }
 
@@ -260,6 +276,201 @@ export function durations_figure(
         height: Math.max(260, 140 + groups.length * 34),
         xaxis: { ...axis(theme, "Minutes"), type: log_scale ? "log" : "linear", rangemode: "tozero" },
         yaxis: { ...axis(theme, ""), autorange: "reversed", showgrid: false, type: "category" },
+    };
+    return { data, layout };
+}
+
+// ── Run timing ───────────────────────────────────────────────────────────────
+
+/** From top to bottom of a lane, in pixels: its name, the marks of when its workflows are due, and its bars. */
+function lane_heights(lanes: number): { name: number; due: number; bars: number } {
+    const name = 24;
+    const due = 14;
+    // Few lanes share the height a plot has anyway; many make it taller
+    return { name, due, bars: Math.min(120, Math.max(54, Math.floor(320 / lanes) - name - due)) };
+}
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const SPAN_TITLES: Record<Span, string> = {
+    hour: "by minute of the hour",
+    day: "by time of day (UTC)",
+    week: "by time of the week (UTC)",
+};
+const LANE_NAMES: Record<Lanes, string> = {
+    none: "",
+    organization: "organizations",
+    repository: "repositories",
+    workflow: "workflows",
+};
+
+/** Where the axis of a span is labeled, in minutes from its start. */
+function span_ticks(span: Span, narrow: boolean): { tickvals: number[]; ticktext: string[] } {
+    const step = { hour: narrow ? 15 : 5, day: narrow ? 360 : 120, week: 1440 }[span];
+    const tickvals = Array.from({ length: SPANS[span].minutes / step }, (_, index) => index * step);
+    const text = (minute: number) => {
+        if (span === "hour") return `:${String(minute).padStart(2, "0")}`;
+        return span === "week" ? WEEKDAYS[minute / 1440] : format_minute(minute);
+    };
+    return { tickvals, ticktext: tickvals.map(text) };
+}
+
+/** A minute of a span, as it is written in hover labels. */
+function moment_name(span: Span, minute: number): string {
+    if (span === "hour") return `:${String(minute).padStart(2, "0")}`;
+    const day = span === "week" ? `${WEEKDAYS[Math.floor(minute / 1440)]} ` : "";
+    return day + format_minute(minute % 1440);
+}
+
+function slot_hover(lane: TimingLane, index: number, span: Span): string {
+    const slot = lane.slots[index];
+    const start = index * SPANS[span].slot;
+    const until = span === "hour" ? "" : `–${format_minute((start + SPANS[span].slot) % 1440)} UTC`;
+    const lines = [`<b>${escape_plot_text(lane.label)}</b>`, `${moment_name(span, start)}${until}`];
+    if (slot.most === 0) lines.push("No runs");
+    else {
+        const average = slot.scheduled + slot.other + slot.waiting;
+        lines.push(
+            `${format_average(average)} at once on average, ${format_count(slot.most)} at the busiest`,
+            `${format_average(slot.scheduled)} scheduled, ${format_average(slot.other)} triggered otherwise, ` +
+                `${format_average(slot.waiting)} waiting to start`,
+            ...slot.busiest.map(
+                ([label, runs]) => `${escape_plot_text(label)}: ${format_count(runs)} run${runs === 1 ? "" : "s"}`
+            )
+        );
+    }
+    const listed = slot.due.slice(0, 5);
+    lines.push(
+        ...listed.map(
+            (due) =>
+                `▼ ${moment_name(span, due.minute)} ${escape_plot_text(due.label)}, ` +
+                `triggered ${format_duration(due.median_delay)} late`
+        )
+    );
+    if (slot.due.length > listed.length) lines.push(`▼ and ${slot.due.length - listed.length} more`);
+    return lines.join("<br>");
+}
+
+/** The smallest of 0.1, 0.2, 0.3, 0.5, 1, 2, 3, 5, 10, … that is no less than a value, to end an axis on. */
+export function round_up(value: number): number {
+    if (value <= 0.1) return 0.1;
+    const power = Math.floor(Math.log10(value));
+    // Divided rather than multiplied by a tenth, which has no exact representation
+    const scaled = (factor: number) => (power < 0 ? factor / 10 ** -power : factor * 10 ** power);
+    return [1, 2, 3, 5, 10].map(scaled).find((candidate) => candidate >= value)!;
+}
+
+/**
+ * How many runs there are at once over the course of an hour, a day, or a week: a lane per organization, repository, or
+ * workflow, all to the same scale, with a mark wherever a workflow's schedule is due.  Scheduled runs, which are the
+ * ones that can be moved, stand out from those they share the time with, and so do runs still waiting to start.
+ */
+export function timing_figure(timing: Timing, lanes: Lanes, theme: Theme, plot_width: number): Figure {
+    const narrow = plot_width < NARROW_PLOT_WIDTH;
+    const { minutes, slot } = SPANS[timing.span];
+    const count = timing.lanes.length;
+    const lane = lane_heights(count);
+    const lane_height = lane.name + lane.due + lane.bars;
+    const plot_height = count * lane_height;
+    const top = round_up(
+        Math.max(
+            ...timing.lanes.flatMap((lane) => lane.slots.map((entry) => entry.scheduled + entry.other + entry.waiting))
+        )
+    );
+    const x = timing.lanes[0].slots.map((_, index) => (index + 0.5) * slot);
+    const series = [
+        { name: "Scheduled", color: theme.series, value: (entry: TimingSlot) => entry.scheduled },
+        { name: "Triggered otherwise", color: theme.context, value: (entry: TimingSlot) => entry.other },
+        { name: "Waiting to start", color: theme.waiting, value: (entry: TimingSlot) => entry.waiting },
+    ];
+
+    const data = timing.lanes.flatMap((row_lane, row) => {
+        const shared = { yaxis: row === 0 ? "y" : `y${row + 1}`, showlegend: row === 0 };
+        const bars = series.map(({ name, color, value }, index) => ({
+            ...shared,
+            type: "bar",
+            name,
+            legendgroup: name,
+            x,
+            y: row_lane.slots.map(value),
+            width: slot * 0.85,
+            marker: { color },
+            // The whole slot is described once, by the last of its bars
+            ...(index < series.length - 1
+                ? { hoverinfo: "skip" }
+                : {
+                      hovertext: row_lane.slots.map((_, position) => slot_hover(row_lane, position, timing.span)),
+                      hoverinfo: "text",
+                  }),
+        }));
+        const due = Array.from(new Set(row_lane.slots.flatMap((entry) => entry.due.map(({ minute }) => minute))));
+        const marks = {
+            ...shared,
+            type: "scatter",
+            mode: "markers",
+            name: "Due by cron",
+            legendgroup: "due",
+            x: due,
+            y: due.map(() => top * (1 + lane.due / lane.bars / 2)),
+            marker: { symbol: "triangle-down", size: 9, color: theme.text },
+            hoverinfo: "skip",
+            cliponaxis: false,
+        };
+        return [...bars, marks];
+    }) as unknown as Data[];
+
+    const row_axes = Object.fromEntries(
+        timing.lanes.map((_, row) => [
+            row === 0 ? "yaxis" : `yaxis${row + 1}`,
+            {
+                ...axis(theme, ""),
+                domain: [1 - (row + 1) / count, 1 - (row * lane_height + lane.name) / plot_height],
+                range: [0, top * (1 + lane.due / lane.bars)],
+                tickvals: [0, top],
+                ticktext: ["0", format_average(top)],
+                // Under the marks, the first of which is often due at the very start
+                layer: "below traces",
+            },
+        ])
+    );
+    const shown = timing.hidden_lanes
+        ? `, busiest ${count} of ${format_count(count + timing.hidden_lanes)} ${LANE_NAMES[lanes]}`
+        : "";
+    const layout: Partial<Layout> = {
+        ...base_layout(theme, `Runs at once ${SPAN_TITLES[timing.span]}${shown}`, plot_width),
+        height: plot_height + (narrow ? 84 + 130 : 84 + 48),
+        margin: { l: 64, r: 24, t: 84, b: narrow ? 130 : 48 },
+        barmode: "stack",
+        hovermode: "x",
+        // Above the lanes, or below them where the title already stands just above
+        legend: {
+            orientation: "h",
+            x: 0.5,
+            xanchor: "center",
+            y: narrow ? -40 / plot_height : 1 + 4 / plot_height,
+            yanchor: narrow ? "top" : "bottom",
+            font: { color: theme.text_secondary },
+            traceorder: "normal",
+            itemclick: false,
+            itemdoubleclick: false,
+        },
+        xaxis: {
+            ...axis(theme, ""),
+            range: [0, minutes],
+            ...span_ticks(timing.span, narrow),
+            anchor: (count === 1 ? "y" : `y${count}`) as "y",
+        },
+        annotations: timing.lanes.map((row_lane, row) => ({
+            text: escape_plot_text(row_lane.label),
+            showarrow: false,
+            xref: "paper",
+            x: 0,
+            xanchor: "left",
+            yref: "paper",
+            y: 1 - (row * lane_height + lane.name) / plot_height,
+            yanchor: "bottom",
+            font: { color: theme.text, size: 13 },
+        })),
+        ...row_axes,
     };
     return { data, layout };
 }

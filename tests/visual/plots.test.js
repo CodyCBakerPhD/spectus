@@ -26,7 +26,7 @@ const VIEWPORTS = [
     { name: "mobile-portrait", width: 400, height: 844 },
 ];
 
-const PLOTS = ["over_time_plot", "grid_plot"];
+const PLOTS = ["over_time_plot", "grid_plot", "timing_plot"];
 
 /**
  * Describes how a plot was laid out: where Plotly put its plotting area, how wide it measured the labels it made room

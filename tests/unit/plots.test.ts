@@ -6,10 +6,13 @@ import {
     durations_figure,
     LIGHT_THEME,
     over_time_figure,
+    round_up,
     status_grid_figure,
     status_grid_legend,
+    timing_figure,
 } from "../../src/plots.js";
 import { OUTCOME_COLORS, type StatusGrid } from "../../src/stats.js";
+import { SPANS, type Span, type Timing, type TimingSlot } from "../../src/timing.js";
 
 const series = {
     bins: ["2026-10-15", "2026-10-16"],
@@ -78,8 +81,8 @@ describe("status_grid_figure", () => {
                 { state: "none", succeeded: 0, failed: 0, runs: 0 },
             ],
             [
-                { state: "some_failed", succeeded: 3, failed: 1, runs: 5 },
-                { state: "mostly_failed", succeeded: 0, failed: 1, runs: 1 },
+                { state: "failed", succeeded: 3, failed: 1, runs: 5 },
+                { state: "failed", succeeded: 0, failed: 1, runs: 1 },
             ],
         ],
         hidden_rows: 0,
@@ -90,7 +93,7 @@ describe("status_grid_figure", () => {
         const heatmap = data[0] as any;
         expect(heatmap.z).toEqual([
             [1, 0],
-            [2, 3],
+            [2, 2],
         ]);
         expect(heatmap.colorscale[0]).toEqual([0, DARK_THEME.empty_cell]);
         expect(heatmap.colorscale[heatmap.colorscale.length - 1]).toEqual([1, OUTCOME_COLORS.failed]);
@@ -133,8 +136,7 @@ describe("status_grid_figure", () => {
         expect(status_grid_legend(LIGHT_THEME).map((entry) => [entry.label, entry.color])).toEqual([
             ["No runs that succeeded or failed", LIGHT_THEME.empty_cell],
             ["All succeeded", OUTCOME_COLORS.succeeded],
-            ["Some failed", OUTCOME_COLORS.other],
-            ["Half or more failed", OUTCOME_COLORS.failed],
+            ["Any failed", OUTCOME_COLORS.failed],
         ]);
         expect(cell_colors(DARK_THEME).none).toBe(DARK_THEME.empty_cell);
     });
@@ -157,5 +159,112 @@ describe("durations_figure", () => {
 
     it("can use a log scale", () => {
         expect((durations_figure(groups, DARK_THEME, true, 400).layout.xaxis as any).type).toBe("log");
+    });
+});
+
+describe("round_up", () => {
+    it.each([
+        [0, 0.1],
+        [0.17, 0.2],
+        [0.3, 0.3],
+        [0.9, 1],
+        [1, 1],
+        [2.1, 3],
+        [7, 10],
+        [31, 50],
+    ])("ends an axis that reaches %s on %s", (value, expected) => {
+        expect(round_up(value)).toBe(expected);
+    });
+});
+
+describe("timing_figure", () => {
+    const quiet: TimingSlot = { scheduled: 0, other: 0, waiting: 0, most: 0, busiest: [], due: [] };
+    function timing(span: Span, lanes: Record<string, Record<number, Partial<TimingSlot>>>, hidden_lanes = 0): Timing {
+        const count = SPANS[span].minutes / SPANS[span].slot;
+        return {
+            span,
+            hidden_lanes,
+            lanes: Object.entries(lanes).map(([label, slots]) => ({
+                label,
+                runs: 1,
+                slots: Array.from({ length: count }, (_, index) => ({ ...quiet, ...slots[index] })),
+            })),
+        };
+    }
+    const busy: Partial<TimingSlot> = {
+        scheduled: 2,
+        other: 0.5,
+        waiting: 0.25,
+        most: 4,
+        busiest: [
+            ["con/<b>x</b> · Tests", 12],
+            ["con/y · Lint", 1],
+        ],
+        due: [{ minute: 15, label: "con/y · Lint", runs: 30, median_delay: 420 }],
+    };
+
+    it("draws a lane per entry, all to the same scale, with scheduled runs on the baseline", () => {
+        const figure = timing_figure(timing("day", { con: { 1: busy }, dandi: {} }), "organization", DARK_THEME, 1000);
+        const data = figure.data as any[];
+        const layout = figure.layout as any;
+        expect(data.map((trace) => [trace.name, trace.yaxis, trace.showlegend]).slice(0, 5)).toEqual([
+            ["Scheduled", "y", true],
+            ["Triggered otherwise", "y", true],
+            ["Waiting to start", "y", true],
+            ["Due by cron", "y", true],
+            ["Scheduled", "y2", false],
+        ]);
+        expect(data[0].marker.color).toBe(DARK_THEME.series);
+        expect([data[0].x[1], data[0].y[1], data[1].y[1], data[2].y[1]]).toEqual([15, 2, 0.5, 0.25]);
+        expect(layout.yaxis.range).toEqual(layout.yaxis2.range);
+        expect(layout.yaxis.ticktext).toEqual(["0", "3"]);
+        expect(layout.xaxis.anchor).toBe("y2");
+        expect(layout.annotations.map((annotation: any) => annotation.text)).toEqual(["con", "dandi"]);
+        expect(layout.title.text).toBe("Runs at once by time of day (UTC)");
+    });
+
+    it("marks when workflows are due, each time once", () => {
+        const twice = { ...busy, due: [busy.due![0], { ...busy.due![0], label: "con/z · Nightly" }] };
+        const data = timing_figure(timing("day", { con: { 1: twice } }), "organization", DARK_THEME, 1000)
+            .data as any[];
+        expect(data[3].x).toEqual([15]);
+        expect(data[2].hovertext[1]).toContain("▼ 00:15 con/y · Lint, triggered 7m late<br>▼ 00:15 con/z · Nightly");
+    });
+
+    it("describes each slot, names drawn as text", () => {
+        const hover = (span: Span, slot: number, entry: Partial<TimingSlot> = busy) =>
+            (
+                timing_figure(timing(span, { con: { [slot]: entry } }), "none", DARK_THEME, 1000).data[2] as any
+            ).hovertext[slot].split("<br>");
+        expect(hover("day", 1)).toEqual([
+            "<b>con</b>",
+            "00:10–00:20 UTC",
+            "2.8 at once on average, 4 at the busiest",
+            "2 scheduled, 0.5 triggered otherwise, 0.3 waiting to start",
+            "con/&lt;b&gt;x&lt;/b&gt; · Tests: 12 runs",
+            "con/y · Lint: 1 run",
+            "▼ 00:15 con/y · Lint, triggered 7m late",
+        ]);
+        expect(hover("hour", 7, {})).toEqual(["<b>con</b>", ":07", "No runs"]);
+        expect(hover("week", 47, {})[1]).toBe("Tue 23:00–00:00 UTC");
+        const many = { ...busy, due: Array.from({ length: 8 }, () => busy.due![0]) };
+        expect(hover("day", 1, many).slice(-2)).toEqual(["▼ 00:15 con/y · Lint, triggered 7m late", "▼ and 3 more"]);
+    });
+
+    it("labels the axis of each span, sparsely on a narrow plot", () => {
+        const ticks = (span: Span, width: number) =>
+            (timing_figure(timing(span, { con: {} }), "none", DARK_THEME, width).layout.xaxis as any).ticktext;
+        expect(ticks("hour", 1000).slice(0, 3)).toEqual([":00", ":05", ":10"]);
+        expect(ticks("hour", 390)).toEqual([":00", ":15", ":30", ":45"]);
+        expect(ticks("day", 390)).toEqual(["00:00", "06:00", "12:00", "18:00"]);
+        expect(ticks("week", 1000)).toEqual(["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]);
+    });
+
+    it("says how many lanes it left out, and grows with those it has", () => {
+        const many = Object.fromEntries(Array.from({ length: 12 }, (_, index) => [`org-${index}`, {}]));
+        const tall = timing_figure(timing("day", many, 3), "organization", LIGHT_THEME, 1000).layout as any;
+        expect(tall.title.text).toBe("Runs at once by time of day (UTC), busiest 12 of 15 organizations");
+        const short = timing_figure(timing("day", { con: {} }), "organization", LIGHT_THEME, 1000).layout;
+        expect(tall.height).toBeGreaterThan(short.height!);
     });
 });

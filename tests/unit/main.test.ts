@@ -100,7 +100,7 @@ describe("page load", () => {
         ]);
         expect(last_plot("durations_plot").data).toHaveLength(9);
         expect(last_plot("over_time_plot").config).toMatchObject({ displaylogo: false, responsive: true });
-        expect(document.querySelectorAll("#grid_legend .grid-legend-item")).toHaveLength(4);
+        expect(document.querySelectorAll("#grid_legend .grid-legend-item")).toHaveLength(3);
     });
 
     it("lists each workflow's latest run, failing first", async () => {
@@ -138,6 +138,13 @@ describe("page load", () => {
         expect(by_id("site_version").textContent).toBe("v1.2.3+abcdef12");
         expect(by_id<HTMLAnchorElement>("source_link").href).toBe("https://github.com/con/spectus");
         expect(by_id<HTMLAnchorElement>("data_link").href).toBe("https://github.com/con/spectus/tree/data");
+    });
+
+    it("opens on the actions tab", async () => {
+        await load_page({ url: "/?tab=actions&period=7" });
+        expect(query('.site-tab[aria-current="page"]').textContent).toBe("actions");
+        expect(query(".page-content").hidden).toBe(false);
+        expect(query(".site-brand").textContent!.trim()).toBe("con/spectus");
     });
 
     it("says how recent the records are", async () => {
@@ -294,6 +301,48 @@ describe("controls", () => {
         expect(by_id("durations_plot").style.display).toBe("none");
         expect(table_headers("durations_table")).toEqual(["Workflow", "Timed runs", "Median", "Longest"]);
         expect(table_rows("durations_table")).toHaveLength(9);
+    });
+
+    it("lays the runs over a day, in a lane per organization", async () => {
+        await load_page();
+        const lanes = () => last_plot("timing_plot").layout.annotations.map((annotation: any) => annotation.text);
+        expect(lanes()).toEqual(["sample-lab", "sample-org"]);
+        expect(last_plot("timing_plot").layout.title.text).toBe("Runs at once by time of day (UTC)");
+
+        choose("lanes", "repository");
+        choose("span", "week");
+        await settle();
+        expect(window.location.search).toBe("?lanes=repository&span=week");
+        expect(lanes()).toHaveLength(5);
+        expect(last_plot("timing_plot").layout.title.text).toBe("Runs at once by time of the week (UTC)");
+        choose("lanes", "none");
+        await settle();
+        expect(lanes()).toEqual(["All runs"]);
+    });
+
+    it("lists when each workflow is due and how long it waits", async () => {
+        await load_page({ url: "/?timing=table" });
+        expect(table_headers("timing_table")).toEqual([
+            "Repository",
+            "Workflow",
+            "Due (UTC)",
+            "Triggered late by",
+            "Waited to start",
+            "Longest wait",
+            "Took",
+            "Org runs alongside",
+            "Runs",
+        ]);
+        const rows = table_rows("timing_table");
+        expect(rows).toHaveLength(9);
+        expect(rows.find((row) => row[1] === "Collect")![2]).toBe("00:00, 18:00");
+        expect(rows.find((row) => row[1] === "CI")!.slice(2, 4)).toEqual(["—", "—"]);
+        // The lanes and the span are the plot's
+        expect(by_id("timing_lanes").style.display).toBe("none");
+        choose("timing_view", "plot");
+        await settle();
+        expect(by_id("timing_lanes").style.display).toBe("");
+        expect(last_plot("timing_plot").data.length).toBeGreaterThan(0);
     });
 
     it("keeps a table's sort through a change of period", async () => {
@@ -560,6 +609,7 @@ describe("failures", () => {
         serve(/\.jsonl$/, (url) => new Response(untimed[url.slice("./data/".length)]));
         await load_page();
         expect(by_id("durations_plot").textContent).toBe("No timed runs in this period.");
+        expect(by_id("timing_plot").textContent).toBe("No timed runs in this period.");
         expect(totals()[5]).toEqual(["Median duration", "—"]);
     });
 });

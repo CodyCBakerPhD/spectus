@@ -83,10 +83,9 @@ body {
 .site-brand {
     text-decoration: none;
     color: var(--color-accent);
-    font-size: 1em;
-    font-weight: 700;
-    letter-spacing: 0.05em;
-    text-transform: uppercase;
+    font-size: 1.1em;
+    font-weight: 600;
+    letter-spacing: 0.02em;
     white-space: nowrap;
     transition: color 0.15s;
     display: flex;
@@ -98,15 +97,60 @@ body {
     color: var(--color-accent-hover);
 }
 
+/* The organization, set back from the name it qualifies. */
+.site-brand-owner {
+    color: rgba(255, 255, 255, 0.6);
+    font-weight: 300;
+}
+
 .site-logo {
     height: 30px;
     width: auto;
 }
 
-.site-title {
-    color: var(--color-text-secondary);
-    font-size: 0.9em;
-    font-weight: 400;
+/* ── Tabs ──
+   One joined row of links, as on dandi-compute-page.  With more tabs than fit,
+   the row scrolls within the header rather than widening the page. */
+.site-tabs {
+    display: inline-flex;
+    align-items: center;
+    min-width: 0;
+    border: 1px solid rgba(255, 255, 255, 0.2);
+    border-radius: var(--radius);
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.site-tab {
+    color: rgba(255, 255, 255, 0.55);
+    text-decoration: none;
+    font-size: 0.82em;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    padding: 3px 9px;
+    border-right: 1px solid rgba(255, 255, 255, 0.2);
+    transition: color 0.2s, background 0.2s, box-shadow 0.2s;
+    white-space: nowrap;
+}
+
+.site-tab:last-child {
+    border-right: 0;
+}
+
+.site-tab:hover {
+    color: rgba(255, 255, 255, 0.95);
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.site-tab[aria-current="page"] {
+    color: #fff;
+    background: rgba(var(--color-accent-rgb), 0.3);
+    box-shadow: inset 0 0 0 1px rgba(var(--color-accent-rgb), 0.8);
+}
+
+.site-tab:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: -2px;
 }
 
 .site-header-spacer {
@@ -387,7 +431,8 @@ input[type="number"]:focus {
 }
 
 #grid_plot,
-#durations_plot {
+#durations_plot,
+#timing_plot {
     min-height: 220px;
 }
 
@@ -974,17 +1019,6 @@ input[type="number"]:focus {
 /* The page-wide caveat, kept quiet at the foot of the page: smaller and
    dimmer than the body text so it reads as a footnote to everything above it
    rather than as another line of the last section. */
-.page-footnote {
-    max-width: 720px;
-    margin: 32px auto 0;
-    padding: 0 20px;
-    color: var(--color-text-secondary);
-    font-size: 0.8em;
-    font-weight: 300;
-    line-height: 1.5;
-    text-align: center;
-}
-
 .site-footer {
     display: flex;
     align-items: flex-end;

@@ -48,7 +48,7 @@ export async function mockVersion(page) {
     });
 }
 
-export const PLOT_IDS = ["over_time_plot", "grid_plot", "durations_plot"];
+export const PLOT_IDS = ["over_time_plot", "grid_plot", "durations_plot", "timing_plot"];
 
 // Text the page writes into a plot's container when it gives up on it
 export const PLOT_FAILURE_TEXT = "Failed to";

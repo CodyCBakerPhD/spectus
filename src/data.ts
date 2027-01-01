@@ -20,6 +20,10 @@ export interface WorkflowRun {
     conclusion: string | null;
     created_at: string;
     updated_at: string;
+    /** When a run on a schedule was due, which can be long before it was created. */
+    scheduled_for: string | null;
+    /** When its latest attempt was triggered. */
+    triggered_at: string | null;
     started_at: string | null;
     completed_at: string | null;
     duration_seconds: number | null;

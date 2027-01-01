@@ -24,6 +24,12 @@ export function format_count(value: number): string {
     return value.toLocaleString("en-US");
 }
 
+/** An average of counts, to one decimal place, e.g. "2.4"; "<0.1" for one that would round to nothing. */
+export function format_average(value: number): string {
+    if (value > 0 && value < 0.05) return "<0.1";
+    return value.toLocaleString("en-US", { maximumFractionDigits: 1 });
+}
+
 /** A fraction as a percentage to at most one decimal place, e.g. "97.5%"; a dash when there is none. */
 export function format_percent(fraction: number | null): string {
     if (fraction === null || !Number.isFinite(fraction)) return EMPTY;

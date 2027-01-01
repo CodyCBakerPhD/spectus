@@ -49,7 +49,7 @@ test.describe("Spectus workflow runs page", () => {
         await page.goto(SAMPLE_PAGE);
         await expect(page.locator("header")).toBeVisible();
         await expect(page.locator("header img.site-logo")).toBeVisible();
-        await expect(page).toHaveTitle("Spectus · Workflow Runs");
+        await expect(page).toHaveTitle("con/spectus · actions");
     });
 
     test("every section draws from the data", async ({ page }) => {
@@ -58,6 +58,7 @@ test.describe("Spectus workflow runs page", () => {
         await expect(page.locator("#over_time_plot .gtitle")).toHaveText("Runs per day");
         await expect(page.locator("#grid_plot .gtitle")).toHaveText("Status per day");
         await expect(page.locator("#durations_plot .gtitle")).toHaveText("Run duration per workflow");
+        await expect(page.locator("#timing_plot .gtitle")).toHaveText("Runs at once by time of day (UTC)");
         await expect(page.locator("#status_table tbody tr")).toHaveCount(9);
         await expect(page.locator("#totals td").first()).not.toHaveText("0");
         await expect(page.locator("#data_status")).toHaveText(
@@ -90,6 +91,25 @@ test.describe("Spectus workflow runs page", () => {
         await page.locator("#status_table th", { hasText: "Runs" }).click();
         const counts = (await runs.allTextContents()).map(Number);
         expect(counts).toEqual([...counts].sort((a, b) => b - a));
+    });
+
+    test("the tab keeps the sample data it is opened from", async ({ page }) => {
+        await page.goto(`${SAMPLE_PAGE}&period=90`);
+        await page.locator(".site-tab", { hasText: "actions" }).click();
+        await expect(page).toHaveURL(/\?test&sample_data=true&tab=actions$/);
+        await expect(page.locator(".site-tab")).toHaveAttribute("aria-current", "page");
+        await waitForPlotsToRender(page);
+    });
+
+    test("the timing plot describes the slot under the pointer", async ({ page }) => {
+        await page.goto(SAMPLE_PAGE);
+        await waitForPlotsToRender(page);
+        const plot = page.locator("#timing_plot .nsewdrag").first();
+        const { width } = await plot.boundingBox();
+        // Three quarters into the day, when one workflow is due
+        await plot.hover({ position: { x: (width * 1085) / 1440, y: 20 } });
+        await expect(page.locator("#timing_plot .hoverlayer")).toContainText("18:00–18:10 UTC");
+        await expect(page.locator("#timing_plot .hoverlayer")).toContainText("▼ 18:00 sample-lab/pipeline · Collect");
     });
 
     test("settings panel opens and closes", async ({ page }) => {

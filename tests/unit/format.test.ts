@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
     escape_html,
+    format_average,
     format_count,
     format_duration,
     format_percent,
@@ -76,5 +77,11 @@ describe("format_relative", () => {
         ["2024-10-01T12:00:00Z", "2 years ago"],
     ])("says %s was %s", (date, expected) => {
         expect(format_relative(new Date(date), now)).toBe(expected);
+    });
+});
+
+describe("format_average", () => {
+    it("keeps one decimal place, and does not round a little down to nothing", () => {
+        expect([0, 0.01, 0.25, 2, 12.34].map(format_average)).toEqual(["0", "<0.1", "0.3", "2", "12.3"]);
     });
 });

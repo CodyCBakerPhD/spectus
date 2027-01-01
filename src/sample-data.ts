@@ -37,11 +37,14 @@ interface SampleWorkflow {
     failure: number;
     minutes: number;
     failing_since?: number;
+    /** When its scheduled runs start, in minutes of the day (UTC). */
+    cron?: number[];
 }
 
 /**
  * The workflows of the sample repositories: how many runs each has a day, how they are triggered, how often they fail,
  * and how long they take.  `failing_since` makes a workflow fail on every run from that many days before the end.
+ * Several schedules share midnight, for the timing plot to show what there is to spread out.
  */
 const WORKFLOWS: SampleWorkflow[] = [
     {
@@ -59,6 +62,7 @@ const WORKFLOWS: SampleWorkflow[] = [
         path: "collect.yml",
         per_day: 2,
         events: ["schedule"],
+        cron: [0, 1080],
         failure: 0.02,
         minutes: 3,
     },
@@ -68,6 +72,7 @@ const WORKFLOWS: SampleWorkflow[] = [
         path: "weekly-cleanup.yml",
         per_day: 1 / 7,
         events: ["schedule"],
+        cron: [0],
         failure: 0,
         minutes: 1,
     },
@@ -77,6 +82,7 @@ const WORKFLOWS: SampleWorkflow[] = [
         path: "update.yml",
         per_day: 1,
         events: ["schedule"],
+        cron: [0],
         failure: 0.05,
         minutes: 25,
     },
@@ -86,6 +92,7 @@ const WORKFLOWS: SampleWorkflow[] = [
         path: "test.yml",
         per_day: 2,
         events: ["push", "pull_request", "schedule"],
+        cron: [0],
         failure: 0.2,
         minutes: 18,
     },
@@ -113,6 +120,7 @@ const WORKFLOWS: SampleWorkflow[] = [
         path: "nightly.yml",
         per_day: 1,
         events: ["schedule"],
+        cron: [0],
         failure: 0.1,
         minutes: 40,
         failing_since: 5,
@@ -134,6 +142,14 @@ function iso(milliseconds: number): string {
     return new Date(milliseconds).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
+/** The most GitHub is late in starting a scheduled run here. */
+const LATEST_START_MS = 15 * 60000;
+
+/** How long after the time of day of `moment` a minute of the day next comes around, in milliseconds. */
+function scheduled_offset(moment: number, minute: number): number {
+    return (minute * 60000 - (moment % DAY_MS) + DAY_MS) % DAY_MS;
+}
+
 function generate_runs(): WorkflowRun[] {
     const random = random_generator(20261017);
     const end = Date.parse(GENERATED_AT);
@@ -145,14 +161,22 @@ function generate_runs(): WorkflowRun[] {
             const expected = workflow.per_day;
             const count = Math.floor(expected) + (random() < expected - Math.floor(expected) ? 1 : 0);
             for (let index = 0; index < count; index++) {
-                const created = end - day * DAY_MS + Math.floor(random() * DAY_MS * 0.9);
+                const moment = random();
                 const event = workflow.events[Math.floor(random() * workflow.events.length)];
+                const cron = event === "schedule" ? workflow.cron?.[index % workflow.cron.length] : undefined;
+                const created =
+                    end -
+                    day * DAY_MS +
+                    (cron === undefined
+                        ? Math.floor(moment * DAY_MS * 0.9)
+                        : scheduled_offset(end, cron) + Math.floor(moment * LATEST_START_MS));
                 const failing = workflow.failing_since !== undefined && day <= workflow.failing_since;
                 const roll = random();
                 let conclusion = "success";
                 if (failing || roll < workflow.failure) conclusion = "failure";
                 else if (roll > 0.96) conclusion = OTHER_CONCLUSIONS[Math.floor(random() * OTHER_CONCLUSIONS.length)];
-                const queued = Math.floor(random() * 40) * 1000;
+                // Those that all ask for a runner at midnight wait for one the longest
+                const queued = Math.floor(random() * 40) * (cron === 0 ? 30000 : 1000);
                 const seconds = Math.max(5, Math.round(workflow.minutes * 60 * (0.6 + random() * 0.8)));
                 const timed = conclusion !== "startup_failure" && conclusion !== "skipped";
                 const started = created + queued;
@@ -170,6 +194,8 @@ function generate_runs(): WorkflowRun[] {
                     conclusion,
                     created_at: iso(created),
                     updated_at: iso(completed + 2000),
+                    scheduled_for: cron === undefined ? null : iso(end - day * DAY_MS + scheduled_offset(end, cron)),
+                    triggered_at: iso(created),
                     started_at: timed ? iso(started) : null,
                     completed_at: timed ? iso(completed) : null,
                     duration_seconds: timed ? seconds : null,

@@ -3,7 +3,7 @@ Metaview of cross-org GitHub status for maintenance purposes.
 
 ## Dashboard
 
-- [Workflow runs dashboard](docs/dashboard/README.md) is the web page on GitHub Pages that shows how the GitHub Actions runs of every configured repository have gone: runs over time, each workflow's latest status, a daily status grid, and run durations.
+- [Dashboard](docs/dashboard/README.md) is the web page on GitHub Pages that shows how the GitHub Actions runs of every configured repository have gone: runs over time, each workflow's latest status, a daily status grid, run durations, and which times of day are crowded.
 
 ## Workflows
 

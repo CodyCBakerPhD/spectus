@@ -7,6 +7,7 @@ import Plotly from "plotly.js-dist-min";
 import { data_files, latest_records, months_between, RunLoader, select_repositories, type Manifest } from "./data.js";
 import {
     escape_html,
+    format_average,
     format_count,
     format_duration,
     format_percent,
@@ -22,6 +23,7 @@ import {
     status_grid_figure,
     status_grid_legend,
     type Theme,
+    timing_figure,
 } from "./plots.js";
 import {
     type Aggregation,
@@ -47,6 +49,8 @@ import {
     type TableColumn,
 } from "./tables.js";
 import type { WorkflowRun } from "./data.js";
+import { type Lanes, run_timing, type Span, workflow_timings, type WorkflowTiming } from "./timing.js";
+import { open_tab } from "./tabs.js";
 import { read_test_injection } from "./test-injection.js";
 
 declare const __APP_VERSION__: string;
@@ -56,6 +60,8 @@ declare const __REPOSITORY__: string;
 const DAY_MS = 86400000;
 const PERIODS = ["7", "30", "90", "365"];
 const AGGREGATIONS: Aggregation[] = ["daily", "weekly", "monthly"];
+const LANES: Lanes[] = ["none", "organization", "repository", "workflow"];
+const SPAN_CHOICES: Span[] = ["hour", "day", "week"];
 
 // ── State ────────────────────────────────────────────────────────────────────
 
@@ -69,6 +75,9 @@ interface State {
     status_show: "all" | "failing";
     grid_bin: "daily" | "weekly";
     durations_view: "plot" | "table";
+    timing_view: "plot" | "table";
+    lanes: Lanes;
+    span: Span;
 }
 
 const DEFAULTS: State = {
@@ -81,6 +90,9 @@ const DEFAULTS: State = {
     status_show: "all",
     grid_bin: "daily",
     durations_view: "plot",
+    timing_view: "plot",
+    lanes: "organization",
+    span: "day",
 };
 
 /** Each setting's URL parameter; a setting left at its default is kept out of the URL. */
@@ -94,6 +106,9 @@ const URL_PARAMS: Record<keyof State, string> = {
     status_show: "status",
     grid_bin: "grid",
     durations_view: "durations",
+    timing_view: "timing",
+    lanes: "lanes",
+    span: "span",
 };
 
 const state: State = { ...DEFAULTS };
@@ -189,6 +204,9 @@ function parse_param<K extends keyof State>(key: K, value: string | null): State
         status_show: ["all", "failing"],
         grid_bin: ["daily", "weekly"],
         durations_view: ["plot", "table"],
+        timing_view: ["plot", "table"],
+        lanes: LANES,
+        span: SPAN_CHOICES,
     };
     if (key === "log_scale") return (value === "true") as State[K];
     if (allowed[key] && !allowed[key]!.includes(value)) return null;
@@ -217,6 +235,9 @@ function sync_controls() {
     check_radio("status_show", state.status_show);
     check_radio("grid_bin", state.grid_bin);
     check_radio("durations_view", state.durations_view);
+    check_radio("timing_view", state.timing_view);
+    check_radio("lanes", state.lanes);
+    check_radio("span", state.span);
     const log_scale = document.getElementById("log_scale") as HTMLInputElement | null;
     if (log_scale) log_scale.checked = state.log_scale;
     ensure_option("repository_selector", state.repository, state.repository);
@@ -255,6 +276,10 @@ function apply_view_visibility() {
     show("over_time_table", state.over_time_view === "table");
     show("durations_plot", state.durations_view === "plot");
     show("durations_table", state.durations_view === "table");
+    show("timing_plot", state.timing_view === "plot");
+    show("timing_table", state.timing_view === "table");
+    show("timing_lanes", state.timing_view === "plot");
+    show("timing_span", state.timing_view === "plot");
 }
 
 /** Opens and closes a settings panel: its button toggles it, and a click elsewhere or Escape closes it. */
@@ -315,6 +340,9 @@ function bind_controls() {
     bind_radios("status_show", "status_show");
     bind_radios("grid_bin", "grid_bin");
     bind_radios("durations_view", "durations_view");
+    bind_radios("timing_view", "timing_view");
+    bind_radios("lanes", "lanes");
+    bind_radios("span", "span");
 
     // Back and forward restore the settings of the entry they land on
     window.addEventListener("popstate", () => {
@@ -455,6 +483,7 @@ function render_plots() {
         draw("over_time_plot", null, message);
         draw("grid_plot", null, message);
         draw("durations_plot", null, message);
+        draw("timing_plot", null, message);
         render_grid_legend(false);
         return;
     }
@@ -470,6 +499,11 @@ function render_plots() {
         ? durations_figure(groups, theme(), state.log_scale, width("durations_plot"))
         : null;
     draw("durations_plot", durations, "No timed runs in this period.");
+    if (state.timing_view === "plot") {
+        const timing = run_timing(runs, start, end, state.span, state.lanes);
+        const figure = timing.lanes.length ? timing_figure(timing, state.lanes, theme(), width("timing_plot")) : null;
+        draw("timing_plot", figure, "No timed runs in this period.");
+    }
     render_grid_legend(true);
 }
 
@@ -605,6 +639,70 @@ function render_tables() {
             runs.length === 0 ? empty_message() : "No timed runs in this period."
         );
     }
+
+    const timing_table = document.getElementById("timing_table");
+    if (timing_table && state.timing_view === "table") {
+        const columns: Array<TableColumn<WorkflowTiming>> = [
+            {
+                label: "Repository",
+                sort_value: (row) => row.repository,
+                render: (row) => escape_html(row.repository),
+                align_left: true,
+            },
+            {
+                label: "Workflow",
+                sort_value: (row) => row.workflow,
+                render: (row) => escape_html(row.workflow),
+                align_left: true,
+            },
+            {
+                label: "Due (UTC)",
+                sort_value: (row) => row.first_due,
+                render: (row) => escape_html(row.due ?? "—"),
+            },
+            {
+                label: "Triggered late by",
+                sort_value: (row) => row.median_delay,
+                render: (row) => format_duration(row.median_delay),
+            },
+            {
+                label: "Waited to start",
+                sort_value: (row) => row.median_wait,
+                render: (row) => format_duration(row.median_wait),
+            },
+            {
+                label: "Longest wait",
+                sort_value: (row) => row.longest_wait,
+                render: (row) =>
+                    row.longest_waiting
+                        ? github_link(
+                              row.longest_waiting.url,
+                              format_duration(row.longest_wait),
+                              `#${row.longest_waiting.run_number}, triggered ` +
+                                  format_timestamp(new Date(row.longest_waiting.triggered_at!))
+                          )
+                        : "—",
+            },
+            {
+                label: "Took",
+                sort_value: (row) => row.median_duration,
+                render: (row) => format_duration(row.median_duration),
+            },
+            {
+                label: "Org runs alongside",
+                sort_value: (row) => row.alongside,
+                render: (row) => format_average(row.alongside),
+            },
+            { label: "Runs", sort_value: (row) => row.runs, render: (row) => format_count(row.runs) },
+        ];
+        render_sortable_table(
+            timing_table,
+            "Run timing per workflow (medians)",
+            columns,
+            workflow_timings(runs),
+            runs.length === 0 ? empty_message() : "No timed runs in this period."
+        );
+    }
 }
 
 /** What the line under the totals says: what went wrong, or how recent the records are. */
@@ -658,6 +756,7 @@ document.addEventListener("DOMContentLoaded", () => {
     link_repository();
     const version = document.getElementById("site_version");
     if (version) version.textContent = `v${__APP_VERSION__}+${__GIT_HASH__}`;
+    open_tab(window.location.search);
     sync_from_url();
     window.requestAnimationFrame(() => document.documentElement.classList.remove("preload"));
 

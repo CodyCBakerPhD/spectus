@@ -123,7 +123,7 @@ export function success_rate(succeeded: number, failed: number): number | null {
 }
 
 /** How long a run took; null if that is not known, or if it was skipped and so did not do anything. */
-function duration_of(run: WorkflowRun): number | null {
+export function duration_of(run: WorkflowRun): number | null {
     return run.conclusion === "skipped" ? null : run.duration_seconds;
 }
 
@@ -272,21 +272,20 @@ export function workflow_statuses(runs: WorkflowRun[]): WorkflowStatus[] {
 }
 
 /** The state of one row in one bin of the status grid. */
-export type CellState = "none" | "passing" | "some_failed" | "mostly_failed";
+export type CellState = "none" | "passing" | "failed";
 
-export const CELL_STATES: CellState[] = ["none", "passing", "some_failed", "mostly_failed"];
+export const CELL_STATES: CellState[] = ["none", "passing", "failed"];
 
 export const CELL_LABELS: Record<CellState, string> = {
     none: "No runs that succeeded or failed",
     passing: "All succeeded",
-    some_failed: "Some failed",
-    mostly_failed: "Half or more failed",
+    failed: "Any failed",
 };
 
+/** A single failure marks a cell as failed, however many runs succeeded beside it. */
 export function cell_state(succeeded: number, failed: number): CellState {
-    if (succeeded + failed === 0) return "none";
-    if (failed === 0) return "passing";
-    return failed / (succeeded + failed) >= 0.5 ? "mostly_failed" : "some_failed";
+    if (failed > 0) return "failed";
+    return succeeded > 0 ? "passing" : "none";
 }
 
 export interface StatusGrid {
