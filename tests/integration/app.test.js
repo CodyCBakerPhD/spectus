@@ -99,10 +99,12 @@ test.describe("Spectus workflow runs page", () => {
         await expect(page).toHaveURL(/\?test&sample_data=true&tab=actions$/);
         await waitForPlotsToRender(page);
 
-        await page.locator(".site-tab", { hasText: "con/figure" }).click();
-        await expect(page).toHaveTitle("con/spectus · con/figure");
-        await expect(page.locator('.site-tab[aria-current="page"]')).toHaveText("con/figure");
-        await expect(page.locator("#totals")).toBeHidden();
+        // One that is yet to be built leads nowhere, by mouse or by keyboard
+        await page.locator(".site-tab", { hasText: "coverage" }).click({ force: true });
+        await expect(page).toHaveURL(/\?test&sample_data=true&tab=actions$/);
+        await page.locator(".site-tab", { hasText: "actions" }).focus();
+        await page.keyboard.press("Tab");
+        await expect(page.locator("#theme_toggle_btn")).toBeFocused();
     });
 
     test("the timing plot describes the slot under the pointer", async ({ page }) => {

@@ -6,12 +6,13 @@ beforeEach(() => {
         <nav>
             <a class="site-tab" data-tab="actions">actions</a>
             <a class="site-tab" data-tab="figure">con/figure</a>
+            <a class="site-tab" role="link" aria-disabled="true">security</a>
         </nav>
         <div data-tab="actions"></div>
         <div data-tab="figure"></div>`;
 });
 
-const links = () => Array.from(document.querySelectorAll<HTMLAnchorElement>(".site-tab"));
+const links = () => Array.from(document.querySelectorAll<HTMLAnchorElement>(".site-tab[data-tab]"));
 const visible = () =>
     Array.from(document.querySelectorAll<HTMLElement>("div[data-tab]"))
         .filter((panel) => !panel.hidden)
@@ -23,8 +24,9 @@ describe("open_tab", () => {
         ["?tab=actions", "actions"],
         ["?tab=figure", "figure"],
         ["?tab=nothing", "actions"],
+        ["?tab=security", "actions"],
     ])("opens the tab named by %j", (search, expected) => {
-        expect(open_tab(search)).toBe(expected);
+        open_tab(search);
         expect(visible()).toEqual([expected]);
         const current = links().filter((link) => link.getAttribute("aria-current") === "page");
         expect(current.map((link) => link.dataset.tab)).toEqual([expected]);
@@ -52,6 +54,12 @@ describe("open_tab", () => {
     it("links each tab without the settings of the one it is left from", () => {
         open_tab("?repo=con/spectus&period=90");
         expect(links().map((link) => link.getAttribute("href"))).toEqual(["?tab=actions", "?tab=figure"]);
+    });
+
+    it("leaves a tab that is yet to be built without a link", () => {
+        open_tab("");
+        const unbuilt = document.querySelector('.site-tab[aria-disabled="true"]')!;
+        expect([unbuilt.hasAttribute("href"), unbuilt.hasAttribute("aria-current")]).toEqual([false, false]);
     });
 
     it("keeps the sample data across tabs", () => {

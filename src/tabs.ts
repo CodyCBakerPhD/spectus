@@ -1,15 +1,15 @@
 /**
  * The tabs in the page's header.  Each is a link there and the element with the same `data-tab` below it, so adding one
- * takes nothing here.
+ * takes nothing here.  A tab that is yet to be built has no `data-tab`, and cannot be opened.
  */
 
 /** Parameters that hold on every tab; the others belong to the tab they were set on. */
 const KEPT_PARAMETERS = ["test", "sample_data"];
 
-/** Opens the tab the address names, or the first one, marks its link, and returns its name. */
-export function open_tab(search: string): string {
+/** Opens the tab the address names, or the first one, and marks its link. */
+export function open_tab(search: string): void {
     const parameters = new URLSearchParams(search);
-    const links = Array.from(document.querySelectorAll<HTMLAnchorElement>(".site-tab"));
+    const links = Array.from(document.querySelectorAll<HTMLAnchorElement>(".site-tab[data-tab]"));
     const names = links.map((link) => link.dataset.tab!);
     const requested = parameters.get("tab");
     const current = requested !== null && names.includes(requested) ? requested : names[0];
@@ -31,5 +31,4 @@ export function open_tab(search: string): string {
         panel.hidden = panel.dataset.tab !== current;
     });
     document.title = `con/spectus · ${open.textContent!.trim()}`;
-    return current;
 }

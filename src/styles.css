@@ -137,7 +137,13 @@ body {
     border-right: 0;
 }
 
-.site-tab:hover {
+/* Yet to be built. */
+.site-tab[aria-disabled="true"] {
+    color: rgba(255, 255, 255, 0.28);
+    cursor: not-allowed;
+}
+
+.site-tab:not([aria-disabled="true"]):hover {
     color: rgba(255, 255, 255, 0.95);
     background: rgba(255, 255, 255, 0.08);
 }
@@ -441,15 +447,6 @@ input[type="number"]:focus {
 #durations_plot,
 #timing_plot {
     min-height: 220px;
-}
-
-/* A tab that has nothing to show yet. */
-.tab-placeholder {
-    min-height: 50vh;
-    align-content: center;
-    text-align: center;
-    color: var(--color-text-secondary);
-    font-weight: 300;
 }
 
 /* A plot that has nothing to show holds its message instead of a drawing. */

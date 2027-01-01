@@ -38,13 +38,15 @@
             <span><span class="owner-prefix">con/</span>spectus</span>
         </a>
         <!-- A tab is a link here and the element with the same `data-tab` further
-             down; `?tab=` names the one to open, and the first is the default. -->
+             down; `?tab=` names the one to open, and the first is the default.
+             One that is yet to be built is a link to nowhere. -->
         <nav class="site-tabs" aria-label="Tabs">
             <a href="?tab=actions" class="site-tab" data-tab="actions">actions</a>
-            <a href="?tab=security" class="site-tab" data-tab="security">security</a>
-            <a href="?tab=dependencies" class="site-tab" data-tab="dependencies">dependencies</a>
-            <a href="?tab=consistent" class="site-tab" data-tab="consistent"><span class="owner-prefix">con/</span>sistent</a>
-            <a href="?tab=configure" class="site-tab" data-tab="configure"><span class="owner-prefix">con/</span>figure</a>
+            <a class="site-tab" role="link" aria-disabled="true" title="Not available yet">security</a>
+            <a class="site-tab" role="link" aria-disabled="true" title="Not available yet">dependencies</a>
+            <a class="site-tab" role="link" aria-disabled="true" title="Not available yet">coverage</a>
+            <a class="site-tab" role="link" aria-disabled="true" title="Not available yet"><span class="owner-prefix">con/</span>sistent</a>
+            <a class="site-tab" role="link" aria-disabled="true" title="Not available yet"><span class="owner-prefix">con/</span>figure</a>
         </nav>
         <div class="site-header-spacer"></div>
         <button id="theme_toggle_btn" class="theme-toggle-btn" aria-label="Switch to light mode" title="Switch to light mode"></button>
@@ -239,10 +241,6 @@ averaged over those hours, days, or weeks.">i</span>
         <div id="timing_table" class="plot-table" style="display:none;"></div>
     </div>
     </div>
-    <div class="page-content tab-placeholder" data-tab="security" hidden>Nothing here yet.</div>
-    <div class="page-content tab-placeholder" data-tab="dependencies" hidden>Nothing here yet.</div>
-    <div class="page-content tab-placeholder" data-tab="consistent" hidden>Nothing here yet.</div>
-    <div class="page-content tab-placeholder" data-tab="configure" hidden>Nothing here yet.</div>
     <footer class="site-footer">
         <span class="site-version" id="site_version"></span>
         <a href="https://centerforopenneuroscience.org" class="con-brand" target="_blank" rel="noopener" aria-label="Center for Open Neuroscience">

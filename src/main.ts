@@ -130,8 +130,6 @@ let selection_runs: WorkflowRun[] | null = null;
 /** Every run in the period of the organizations in the selection, whichever of their repositories are selected. */
 let organization_runs: WorkflowRun[] = [];
 let load_generation = 0;
-/** The open tab; everything here but the header belongs to the one called "actions". */
-let tab = "actions";
 
 // ── Theme ────────────────────────────────────────────────────────────────────
 
@@ -495,7 +493,6 @@ function empty_message(): string {
 }
 
 function render_plots() {
-    if (tab !== "actions") return;
     const runs = visible_runs();
     const current = manifest;
     const message = empty_message();
@@ -789,11 +786,11 @@ document.addEventListener("DOMContentLoaded", () => {
     link_repository();
     const version = document.getElementById("site_version");
     if (version) version.textContent = `v${__APP_VERSION__}+${__GIT_HASH__}`;
-    tab = open_tab(window.location.search);
+    open_tab(window.location.search);
     sync_from_url();
     // At once, rather than when the last image and font have loaded, since the page can be used before that
     document.getElementById("theme_toggle_btn")?.addEventListener("click", toggle_theme);
-    if (tab === "actions") bind_controls();
+    bind_controls();
     window.requestAnimationFrame(() => document.documentElement.classList.remove("preload"));
 
     document.querySelectorAll<HTMLAnchorElement>(".section-anchor").forEach((anchor) => {
@@ -807,5 +804,5 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 window.addEventListener("load", () => {
-    if (tab === "actions") follow_hash_when_loaded(load_and_render());
+    follow_hash_when_loaded(load_and_render());
 });
