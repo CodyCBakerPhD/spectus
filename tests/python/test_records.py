@@ -26,6 +26,7 @@ def node(**check_suite_overrides):
         "id": "WFR_1",
         "databaseId": 123,
         "runNumber": 7,
+        "runAttempt": 1,
         "event": "schedule",
         "createdAt": "2026-10-01T09:59:59Z",
         "updatedAt": "2026-10-01T10:05:12Z",
@@ -43,6 +44,7 @@ def test_build_record_summarizes_a_finished_run():
         "workflow_name": "Tests",
         "workflow_path": ".github/workflows/tests.yml",
         "run_number": 7,
+        "run_attempt": 1,
         "event": "schedule",
         "status": "completed",
         "conclusion": "failure",
@@ -65,6 +67,28 @@ def test_build_record_leaves_unknowns_null():
     assert record["workflow_path"] is None
     assert record["started_at"] is None
     assert record["completed_at"] is None
+    assert record["duration_seconds"] is None
+    validate_record(record)
+
+
+CARRIED_OVER = {"startedAt": "2026-10-01T10:00:20Z", "completedAt": "2026-10-01T10:04:00Z"}
+RERUN = {"startedAt": "2026-10-03T08:00:10Z", "completedAt": "2026-10-03T08:04:55Z"}
+
+
+def test_a_partial_rerun_is_timed_by_its_latest_attempt_alone():
+    rerun = node(checkRuns={"nodes": [CARRIED_OVER, RERUN]}) | {"runAttempt": 2}
+    record = build_record(rerun, attempt_started_at="2026-10-03T08:00:05Z")
+    assert record["run_attempt"] == 2
+    assert record["started_at"] == "2026-10-03T08:00:10Z"
+    assert record["completed_at"] == "2026-10-03T08:04:55Z"
+    assert record["duration_seconds"] == 285
+    validate_record(record)
+
+
+def test_a_rerun_whose_attempt_is_unknown_has_no_duration():
+    record = build_record(node(checkRuns={"nodes": [CARRIED_OVER, RERUN]}) | {"runAttempt": 2})
+    assert record["started_at"] is None
+    assert record["completed_at"] == "2026-10-03T08:04:55Z"
     assert record["duration_seconds"] is None
     validate_record(record)
 

@@ -91,3 +91,26 @@ def test_contains(tmp_path: pathlib.Path):
         created_at=created_at,
         updated_at="2026-10-05T08:20:00Z",
     )
+
+
+def test_renaming_moves_the_files_as_they_are(tmp_path: pathlib.Path):
+    DataStore(tmp_path).append([record(1, "2026-09-05T00:00:00Z"), record(2, "2026-10-05T00:00:00Z")])
+    before = (tmp_path / "data/con/spectus/202610.jsonl").read_text()
+
+    store = DataStore(tmp_path)
+    store.rename("con/spectus", "dandi/spectus")
+    assert store.repositories() == ["dandi/spectus"]
+    assert not (tmp_path / "data/con").exists()
+    assert (tmp_path / "data/dandi/spectus/202610.jsonl").read_text() == before
+    assert store.append([record(2, "2026-10-05T00:00:00Z", repository="dandi/spectus")]) == {}
+
+
+def test_renaming_to_a_name_with_records_adds_only_the_missing_ones(tmp_path: pathlib.Path):
+    store = DataStore(tmp_path)
+    store.append([record(1, "2026-10-01T00:00:00Z"), record(2, "2026-10-02T00:00:00Z")])
+    store.append([record(2, "2026-10-02T00:00:00Z", repository="con/new")])
+    store.append([record(3, "2026-10-03T00:00:00Z", repository="con/other")])
+
+    store.rename("con/spectus", "con/new")
+    assert store.repositories() == ["con/new", "con/other"]
+    assert [entry["id"] for entry in lines(tmp_path / "data/con/new/202610.jsonl")] == [2, 1]

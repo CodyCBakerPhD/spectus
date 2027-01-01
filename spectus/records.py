@@ -65,12 +65,30 @@ def from_line(line: str, /) -> Record:
     return typing.cast("Record", record)
 
 
-def build_record(node: JSON, /) -> Record:
-    """Summarize a `WorkflowRun` node from the `RUN_DETAILS` query as a record."""
+def build_record(node: JSON, /, *, attempt_started_at: str | None = None) -> Record:
+    """
+    Summarize a `WorkflowRun` node from the `RUN_DETAILS` query as a record.
+
+    Parameters
+    ----------
+    node : dict
+        The node.
+    attempt_started_at : str, optional
+        When the latest attempt of a run that was re-run started. Re-running only the failed jobs leaves the others
+        listed with the times of the attempt they ran in, so jobs that started earlier are left out of the timing.
+        Without it, the start and duration of a run that was re-run are left unknown.
+
+    """
     check_suite = node["checkSuite"]
-    check_runs = (check_suite.get("checkRuns") or {}).get("nodes") or []
-    started = [parse_datetime(run["startedAt"]) for run in check_runs if run and run.get("startedAt")]
-    completed = [parse_datetime(run["completedAt"]) for run in check_runs if run and run.get("completedAt")]
+    check_runs = [run for run in (check_suite.get("checkRuns") or {}).get("nodes") or [] if run]
+    if attempt_started_at is not None:
+        attempt_start = parse_datetime(attempt_started_at)
+        check_runs = [
+            run for run in check_runs if run.get("startedAt") and parse_datetime(run["startedAt"]) >= attempt_start
+        ]
+    start_is_known = node["runAttempt"] == 1 or attempt_started_at is not None
+    started = [parse_datetime(run["startedAt"]) for run in check_runs if start_is_known and run.get("startedAt")]
+    completed = [parse_datetime(run["completedAt"]) for run in check_runs if run.get("completedAt")]
 
     status = check_suite["status"].lower()
     started_at = min(started) if started else None
@@ -85,6 +103,7 @@ def build_record(node: JSON, /) -> Record:
         "workflow_name": node["workflow"]["name"],
         "workflow_path": (node.get("file") or {}).get("path"),
         "run_number": node["runNumber"],
+        "run_attempt": node["runAttempt"],
         "event": node["event"],
         "status": status,
         "conclusion": check_suite["conclusion"].lower() if check_suite.get("conclusion") else None,

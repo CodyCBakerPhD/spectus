@@ -2,42 +2,60 @@
 One scan: find what changed in the configured repositories since the last scan, and record the runs that finished.
 
 1. Repositories. The public repositories of each organization (forks only with `include_forks`) and each listed
-   repository are looked up through GraphQL, which also follows renames. The answer is cached for a few hours.
-2. Change detection. The newest workflow run of each repository is requested from the REST API, conditional on the
-   ETag the previous scan got. `304 Not Modified` costs no rate limit and means no run was created and the newest one
-   is unchanged, so nothing else is asked about that repository, apart from the runs that had not finished when last
-   seen.
-3. Listing. Each changed repository's workflows are listed (REST, conditional, so usually `304` as well), and the
-   newest runs of every workflow are paged through with GraphQL, many workflows per query, until reaching the newest
-   run the previous scan saw (or, on a repository's first scan, the start of the backfill window).
+   repository are looked up through GraphQL, which also follows renames. The answer is cached for a few hours. Records
+   kept under a name a repository no longer has are moved to its new one.
+2. Change detection. The newest workflow run of each repository is requested from the REST API. A repository whose
+   newest run is as the previous scan saw it is not asked about further, apart from the runs that had not finished when
+   last seen. The request is conditional on the ETag of the previous scan, and `304 Not Modified` costs no rate limit;
+   but an ETag only matches for the token it was given to, and every GitHub Actions job gets a new one. What the newest
+   run looked like is therefore remembered as well.
+3. Listing. The workflows of each changed repository are listed (REST), and the newest runs of every workflow are paged
+   through with GraphQL, many workflows per query, until reaching the newest run the previous scan saw (or, on a
+   repository's first scan, the start of the backfill window).
 4. Details. Finished runs that are not recorded yet, and runs that were unfinished last time, are fetched in batches
    through GraphQL, summarized as records, validated against the schema, and appended to the `data` branch.
 
-Repositories are scanned in chunks, and the cache is saved after each, so a scan stopped by its time budget or by the
-rate limit keeps what it finished and the next scan carries on from there.
+A scan can stop at any point, out of time or out of rate limit, without losing ground. Records are appended batch by
+batch as they are fetched. Repositories are scanned in chunks, least recently checked first, and a repository's progress
+is only noted once its chunk is done, so the next scan starts with what this one did not get to and skips the records it
+already has. What GitHub cannot answer is asked about in smaller and smaller parts, until what fails is a single
+workflow or run; that is reported and tried again next time, and the rest goes on.
 """
 
 import concurrent.futures
 import dataclasses
 import datetime
+import hashlib
+import http
 import itertools
+import json
 import typing
 
 from . import queries
 from .cache import Cache
 from .config import Config
-from .github import GitHubClient, GitHubError, RateLimitError, RestResult, Usage
+from .github import GitHubClient, GitHubError, RateLimitError, Usage
 from .records import Record, build_record, format_datetime, parse_datetime, validate_record
 from .storage import DataStore
+
+JSON = typing.Any
 
 REPOSITORY_LOOKUP_CACHE = datetime.timedelta(hours=6)
 # GitHub cancels any workflow run still going after 35 days
 PENDING_EXPIRY = datetime.timedelta(days=35)
+# GitHub allows a run to be re-run for 30 days
+RERUN_WINDOW = datetime.timedelta(days=30)
 REPOSITORIES_PER_CHUNK = 25
 REPOSITORIES_PER_LOOKUP = 50
 REST_THREADS = 8
+# Far more than it takes to narrow a batch down to an item GitHub cannot answer about: GitHub itself must be down
+OUTAGES_IN_A_ROW = 25
 
 T = typing.TypeVar("T")
+
+
+class _OutOfTimeError(Exception):
+    """The time budget of the scan ran out."""
 
 
 def _batches(items: typing.Iterable[T], size: int, /) -> typing.Iterator[list[T]]:
@@ -50,6 +68,24 @@ def _normalize(timestamp: str, /) -> str:
     return format_datetime(parse_datetime(timestamp))
 
 
+def _digest(newest_runs: JSON, /) -> str:
+    """Condense an answer about a repository's newest run to what changes when that run does, or a newer one starts."""
+    fields = ("id", "run_attempt", "status", "conclusion", "updated_at")
+    runs = [[run.get(field) for field in fields] for run in newest_runs["workflow_runs"]]
+    return hashlib.sha256(json.dumps([newest_runs["total_count"], runs]).encode()).hexdigest()
+
+
+@dataclasses.dataclass
+class Lookup:
+    """The repositories a configuration covers, by their current `owner/name`, sorted case-insensitively."""
+
+    repositories: list[str]
+    # Organizations and repositories that could not be found or looked up
+    warnings: list[str]
+    # Whether GitHub answered about every entry, if only that there is no such thing
+    complete: bool
+
+
 @dataclasses.dataclass
 class ScanResult:
     """What a scan did, for its summary."""
@@ -57,25 +93,38 @@ class ScanResult:
     repositories: list[str] = dataclasses.field(default_factory=list)
     changed: list[str] = dataclasses.field(default_factory=list)
     appended: dict[str, int] = dataclasses.field(default_factory=dict)
+    # Old name to new name
+    renamed: dict[str, str] = dataclasses.field(default_factory=dict)
     pending: int = 0
     warnings: list[str] = dataclasses.field(default_factory=list)
     stopped_early: str | None = None
+    # Why the scan gave up, where waiting for the next one may not help
+    failed: str | None = None
     usage: Usage = dataclasses.field(default_factory=Usage)
+
+
+@dataclasses.dataclass(frozen=True)
+class _Probe:
+    """What a repository's newest run looked like."""
+
+    etag: str | None
+    digest: str
 
 
 @dataclasses.dataclass
 class _Chunk:
-    """The work of scanning one chunk of repositories, kept apart until it is complete."""
+    """The work of scanning one chunk of repositories, whose progress is noted once all of it is done."""
 
-    probes: dict[str, RestResult] = dataclasses.field(default_factory=dict)
+    # The repositories that changed
+    probes: dict[str, _Probe] = dataclasses.field(default_factory=dict)
+    # Repositories with a workflow GitHub would not list the runs of
+    incomplete: set[str] = dataclasses.field(default_factory=set)
     # The node ids of every run listed
     listed: set[str] = dataclasses.field(default_factory=set)
     newest: dict[str, dict[str, str]] = dataclasses.field(default_factory=dict)
-    # Run node id to (repository, created_at)
+    # Run node id to (repository, created_at): the runs to look at again next time, and those to fetch now
     pending: dict[str, tuple[str, str]] = dataclasses.field(default_factory=dict)
-    # Run node id to repository
-    to_fetch: dict[str, str] = dataclasses.field(default_factory=dict)
-    records: list[Record] = dataclasses.field(default_factory=list)
+    to_fetch: dict[str, tuple[str, str]] = dataclasses.field(default_factory=dict)
 
 
 class Scanner:
@@ -97,108 +146,215 @@ class Scanner:
         self._backfill = backfill
         self._force = force
         self._now = now
-
-    def resolve_repositories(self, config: Config, /) -> tuple[list[str], list[str]]:
-        """
-        List the repositories a configuration covers, by their current `owner/name`.
-
-        Returns
-        -------
-        repositories : list of str
-            Each repository once, sorted case-insensitively.
-        warnings : list of str
-            Organizations and repositories that could not be found.
-
-        """
-        names: dict[str, str] = {}
-        warnings: list[str] = []
-        for organization in config.organizations:
-            after: str | None = None
-            while True:
-                data = self._client.graphql(
-                    queries.OWNER_REPOSITORIES,
-                    {"login": organization, "after": after, "isFork": None if config.include_forks else False},
-                    cache_for=REPOSITORY_LOOKUP_CACHE,
-                )
-                if data.get("repositoryOwner") is None:
-                    warnings.append(f"{organization}: no such organization or user")
-                    break
-                connection = data["repositoryOwner"]["repositories"]
-                for node in connection["nodes"]:
-                    names.setdefault(node["nameWithOwner"].casefold(), node["nameWithOwner"])
-                if not connection["pageInfo"]["hasNextPage"]:
-                    break
-                after = connection["pageInfo"]["endCursor"]
-
-        for batch in _batches(config.repositories, REPOSITORIES_PER_LOOKUP):
-            query, variables = queries.repositories_query(batch)
-            data = self._client.graphql(query, variables, cache_for=REPOSITORY_LOOKUP_CACHE)
-            for index, name in enumerate(batch):
-                node = data.get(f"r{index}")
-                if node is None:
-                    warnings.append(f"{name}: no such repository, or it is not accessible")
-                    continue
-                names.setdefault(node["nameWithOwner"].casefold(), node["nameWithOwner"])
-
-        return sorted(names.values(), key=str.casefold), warnings
+        self._deadline: datetime.datetime | None = None
+        self._outages_in_a_row = 0
 
     def scan(self, config: Config, /, *, deadline: datetime.datetime | None = None) -> ScanResult:
-        """Scan every repository of a configuration, stopping between chunks once past the deadline."""
+        """Scan every repository of a configuration, least recently checked first, until done or past the deadline."""
+        self._deadline = deadline
         result = ScanResult(usage=self._client.usage)
         try:
-            result.repositories, result.warnings = self.resolve_repositories(config)
-            self._cache.forget_all_but(result.repositories)
-            for chunk in _batches(result.repositories, REPOSITORIES_PER_CHUNK):
-                if deadline is not None and self._now() >= deadline:
-                    result.stopped_early = "the time budget ran out"
-                    break
+            lookup = self.resolve_repositories(config)
+            result.repositories, result.warnings = lookup.repositories, lookup.warnings
+            if not lookup.repositories and not lookup.complete:
+                result.failed = "none of the configured repositories could be looked up"
+            result.renamed = self._follow_renames(lookup.repositories)
+            # A repository missing only because GitHub did not answer is still one of the configuration's
+            if lookup.complete:
+                self._cache.forget_all_but(lookup.repositories)
+            self._forget_lost_records(lookup.repositories)
+            in_turn = sorted(lookup.repositories, key=self._cache.last_checked)
+            for chunk in _batches(in_turn, REPOSITORIES_PER_CHUNK):
+                self._check_deadline()
                 self._scan_chunk(chunk, result=result)
                 self._cache.save()
+        except _OutOfTimeError:
+            result.stopped_early = "the time budget ran out"
         except RateLimitError as exception:
             result.stopped_early = str(exception)
+        except GitHubError as exception:
+            result.failed = str(exception)
 
         self._cache.prune_graphql(now=self._now())
         self._cache.save()
         result.pending = sum(len(state["pending"]) for state in self._cache.state.values())
         return result
 
-    def _probe(self, repository: str, /) -> RestResult | str:
-        """Ask whether a repository's newest workflow run changed; return why not to scan it if it cannot be."""
-        etag = None if self._force else self._cache.repository_state(repository)["runs_etag"]
-        try:
-            return self._client.rest(f"/repos/{repository}/actions/runs?per_page=1", etag=etag)
-        except GitHubError as exception:
-            if exception.status in (403, 404):
-                return f"{repository}: workflow runs are not accessible ({exception.status})"
-            raise
+    def _tolerate(self, error: GitHubError, /) -> None:
+        """Return if a failure can be set aside, and raise it if everything else would fail the same way."""
+        self._outages_in_a_row = self._outages_in_a_row + 1 if error.is_outage else 0
+        if (
+            isinstance(error, RateLimitError)
+            or error.status == http.HTTPStatus.UNAUTHORIZED
+            or self._outages_in_a_row >= OUTAGES_IN_A_ROW
+        ):
+            raise error
 
-    def _list_workflows(self, repository: str, /) -> list[str] | str:
+    def _check_deadline(self) -> None:
+        if self._deadline is not None and self._now() >= self._deadline:
+            raise _OutOfTimeError
+
+    def _in_halves(
+        self,
+        items: list[str],
+        ask: typing.Callable[[list[str], int], list[JSON]],
+        /,
+    ) -> tuple[list[tuple[str, JSON]], list[str]]:
+        """
+        Ask GitHub about a batch of items, in smaller and smaller halves where it cannot answer.
+
+        One item GitHub has no access to, or whose answer takes it too long, fails the whole query it is in.
+
+        Parameters
+        ----------
+        items : list of str
+            What to ask about.
+        ask : callable
+            Given some of the items and how often to retry, returns the answer for each of them.
+
+        Returns
+        -------
+        answered : list of (str, JSON)
+            Each item GitHub answered about, with its answer.
+        unanswered : list of str
+            The items it did not answer about even on their own.
+
+        """
+        self._check_deadline()
+        try:
+            answers = ask(items, 1 if len(items) > 1 else 2)
+        except GitHubError as error:
+            self._tolerate(error)
+            if len(items) == 1:
+                return [], items
+            middle = len(items) // 2
+            first_answered, first_unanswered = self._in_halves(items[:middle], ask)
+            second_answered, second_unanswered = self._in_halves(items[middle:], ask)
+            return first_answered + second_answered, first_unanswered + second_unanswered
+
+        self._outages_in_a_row = 0
+        return list(zip(items, answers, strict=True)), []
+
+    # Repositories
+
+    def _organization_repositories(self, organization: str, /, *, include_forks: bool) -> list[str] | None:
+        """List the public repositories of an organization or user, or return None if there is no such thing."""
+        names: list[str] = []
+        after: str | None = None
+        while True:
+            data = self._client.graphql(
+                queries.OWNER_REPOSITORIES,
+                {"login": organization, "after": after, "isFork": None if include_forks else False},
+                cache_for=REPOSITORY_LOOKUP_CACHE,
+            )
+            if data.get("repositoryOwner") is None:
+                return None
+            connection = data["repositoryOwner"]["repositories"]
+            names += [node["nameWithOwner"] for node in connection["nodes"]]
+            if not connection["pageInfo"]["hasNextPage"]:
+                return names
+            after = connection["pageInfo"]["endCursor"]
+
+    def _look_up(self, names: list[str], retries: int, /) -> list[JSON]:
+        query, variables = queries.repositories_query(names)
+        data = self._client.graphql(query, variables, cache_for=REPOSITORY_LOOKUP_CACHE, retries=retries)
+        return [data.get(f"r{index}") for index in range(len(names))]
+
+    def resolve_repositories(self, config: Config, /) -> Lookup:
+        """List the repositories a configuration covers, by the name each has now."""
+        names: dict[str, str] = {}
+        warnings: list[str] = []
+        complete = True
+        for organization in config.organizations:
+            try:
+                owned = self._organization_repositories(organization, include_forks=config.include_forks)
+            except GitHubError as error:
+                self._tolerate(error)
+                warnings.append(f"{organization}: could not be looked up ({error})")
+                complete = False
+                continue
+            if owned is None:
+                warnings.append(f"{organization}: no such organization or user")
+            for name in owned or []:
+                names.setdefault(name.casefold(), name)
+
+        for batch in _batches(config.repositories, REPOSITORIES_PER_LOOKUP):
+            answered, unanswered = self._in_halves(batch, self._look_up)
+            for name, node in answered:
+                if node is None:
+                    warnings.append(f"{name}: no such repository, or it is not accessible")
+                    continue
+                names.setdefault(node["nameWithOwner"].casefold(), node["nameWithOwner"])
+            warnings += [f"{name}: could not be looked up" for name in unanswered]
+            complete = complete and not unanswered
+
+        return Lookup(
+            repositories=sorted(names.values(), key=str.casefold),
+            warnings=warnings,
+            complete=complete,
+        )
+
+    def _follow_renames(self, repositories: list[str], /) -> dict[str, str]:
+        """Move the records and progress of each repository that was renamed or transferred since they were stored."""
+        renamed: dict[str, str] = {}
+        strays = [name for name in self._store.repositories() if name not in set(repositories)]
+        for batch in _batches(strays, REPOSITORIES_PER_LOOKUP):
+            answered, _ = self._in_halves(batch, self._look_up)
+            for old, node in answered:
+                # Null for a repository that is gone or private now, and itself for one that is no longer configured
+                if node is None or node["nameWithOwner"] == old:
+                    continue
+                new = node["nameWithOwner"]
+                self._store.rename(old, new)
+                self._cache.rename(old, new)
+                renamed[old] = new
+        return renamed
+
+    def _forget_lost_records(self, repositories: list[str], /) -> None:
+        """Scan a repository from the start if runs of it were seen but none is recorded: `data` was started over."""
+        recorded = set(self._store.repositories())
+        for repository in repositories:
+            if self._cache.repository_state(repository)["workflows"] and repository not in recorded:
+                self._cache.forget(repository)
+
+    # Runs
+
+    def _scan_chunk(self, repositories: list[str], /, *, result: ScanResult) -> None:
+        chunk = _Chunk()
+        workflows = self._find_changes(repositories, chunk=chunk, result=result)
+        self._list_runs(workflows, chunk=chunk, result=result)
+        for repository in repositories:
+            for node_id, created_at in self._cache.repository_state(repository)["pending"].items():
+                if node_id not in chunk.listed:
+                    chunk.to_fetch[node_id] = (repository, created_at)
+        self._fetch_details(chunk, result=result, fewest=1)
+        result.changed += list(chunk.probes)
+        self._commit(repositories, chunk=chunk)
+
+    def _probe(self, repository: str, /) -> _Probe | GitHubError | None:
+        """Look at a repository's newest run; return None if it did not change."""
+        state = self._cache.repository_state(repository)
+        try:
+            answer = self._client.rest(
+                f"/repos/{repository}/actions/runs?per_page=1",
+                etag=None if self._force else state["runs_etag"],
+            )
+        except GitHubError as error:
+            return error
+        if not answer.modified:
+            return None
+        probe = _Probe(etag=answer.etag, digest=_digest(answer.data))
+        return probe if self._force or probe.digest != state["runs_digest"] else None
+
+    def _list_workflows(self, repository: str, /) -> list[str] | GitHubError:
         try:
             workflows = self._client.rest_all_pages(
                 f"/repos/{repository}/actions/workflows?per_page=100",
                 key="workflows",
             )
-        except GitHubError as exception:
-            if exception.status in (403, 404):
-                return f"{repository}: workflows are not accessible ({exception.status})"
-            raise
+        except GitHubError as error:
+            return error
         return [workflow["node_id"] for workflow in workflows]
-
-    def _scan_chunk(self, repositories: list[str], /, *, result: ScanResult) -> None:
-        chunk = _Chunk()
-        workflows = self._find_changes(repositories, chunk=chunk, result=result)
-        self._list_runs(workflows, chunk=chunk)
-        for repository in repositories:
-            for node_id in self._cache.repository_state(repository)["pending"]:
-                if node_id not in chunk.listed:
-                    chunk.to_fetch[node_id] = repository
-        self._fetch_details(chunk)
-
-        appended = self._store.append(chunk.records)
-        for repository, count in appended.items():
-            result.appended[repository] = result.appended.get(repository, 0) + count
-        result.changed += list(chunk.probes)
-        self._commit(repositories, chunk=chunk)
 
     def _find_changes(self, repositories: list[str], /, *, chunk: _Chunk, result: ScanResult) -> list[tuple[str, str]]:
         """Probe each repository for changes, and list the workflows of those that changed as (repository, id)."""
@@ -208,15 +364,19 @@ class Scanner:
         workflows: list[tuple[str, str]] = []
         with concurrent.futures.ThreadPoolExecutor(max_workers=REST_THREADS) as executor:
             for repository, probe in zip(repositories, executor.map(self._probe, repositories), strict=True):
-                if isinstance(probe, str):
-                    result.warnings.append(probe)
-                elif probe.modified:
+                if isinstance(probe, GitHubError):
+                    self._tolerate(probe)
+                    result.warnings.append(f"{repository}: workflow runs are not accessible ({probe.status or probe})")
+                    continue
+                self._outages_in_a_row = 0
+                if probe is not None:
                     chunk.probes[repository] = probe
 
             changed = list(chunk.probes)
             for repository, listed in zip(changed, executor.map(self._list_workflows, changed), strict=True):
-                if isinstance(listed, str):
-                    result.warnings.append(listed)
+                if isinstance(listed, GitHubError):
+                    self._tolerate(listed)
+                    result.warnings.append(f"{repository}: workflows are not accessible ({listed.status or listed})")
                     del chunk.probes[repository]
                     continue
                 workflows += [(repository, workflow_id) for workflow_id in listed]
@@ -225,36 +385,48 @@ class Scanner:
     def _cutoff(self, repository: str, workflow_id: str, /) -> str:
         """Return the creation time at which paging back through a workflow's runs can stop."""
         newest_seen: str | None = self._cache.repository_state(repository)["workflows"].get(workflow_id)
-        return newest_seen or format_datetime(self._now() - self._backfill)
+        if newest_seen is None:
+            return format_datetime(self._now() - self._backfill)
+        if self._force:
+            return min(newest_seen, format_datetime(self._now() - RERUN_WINDOW))
+        return newest_seen
 
-    def _list_runs(self, workflows: list[tuple[str, str]], /, *, chunk: _Chunk) -> None:
-        """Page through the newest runs of each workflow, noting which need their details fetched."""
+    def _list_runs(self, workflows: list[tuple[str, str]], /, *, chunk: _Chunk, result: ScanResult) -> None:
+        """Page through the newest runs of each workflow, recording the finished ones along the way."""
         repository_of = {workflow_id: repository for repository, workflow_id in workflows}
         cursors: dict[str, str | None] = dict.fromkeys(repository_of)
+
+        def ask(workflow_ids: list[str], retries: int) -> list[JSON]:
+            pages = [(workflow_id, cursors[workflow_id]) for workflow_id in workflow_ids]
+            query, variables = queries.workflow_runs_query(pages)
+            data = self._client.graphql(query, variables, retries=retries)
+            return [data.get(f"w{index}") for index in range(len(workflow_ids))]
+
         queue = list(repository_of)
         while queue:
             batch, queue = queue[: queries.WORKFLOWS_PER_QUERY], queue[queries.WORKFLOWS_PER_QUERY :]
-            query, variables = queries.workflow_runs_query(
-                [(workflow_id, cursors[workflow_id]) for workflow_id in batch],
-            )
-            data = self._client.graphql(query, variables)
-            for index, workflow_id in enumerate(batch):
-                repository = repository_of[workflow_id]
-                runs = (data.get(f"w{index}") or {}).get("runs")
+            answered, unanswered = self._in_halves(batch, ask)
+            for workflow_id in unanswered:
+                chunk.incomplete.add(repository_of[workflow_id])
+                result.warnings.append(f"{repository_of[workflow_id]}: GitHub did not list the runs of {workflow_id}")
+            for workflow_id, node in answered:
+                # Null for a workflow deleted since it was listed
+                runs = (node or {}).get("runs")
                 if runs is None:
                     continue
-                nodes = [node for node in runs["nodes"] if node]
-                for node in nodes:
-                    self._classify(node, repository=repository, workflow_id=workflow_id, chunk=chunk)
+                nodes = [run for run in runs["nodes"] if run]
+                for run in nodes:
+                    self._classify(run, repository=repository_of[workflow_id], workflow_id=workflow_id, chunk=chunk)
                 if (
                     runs["pageInfo"]["hasNextPage"]
                     and nodes
-                    and _normalize(nodes[-1]["createdAt"]) > self._cutoff(repository, workflow_id)
+                    and _normalize(nodes[-1]["createdAt"]) > self._cutoff(repository_of[workflow_id], workflow_id)
                 ):
                     cursors[workflow_id] = runs["pageInfo"]["endCursor"]
                     queue.append(workflow_id)
+            self._fetch_details(chunk, result=result, fewest=queries.RUN_DETAILS_PER_QUERY)
 
-    def _classify(self, node: dict[str, typing.Any], /, *, repository: str, workflow_id: str, chunk: _Chunk) -> None:
+    def _classify(self, node: dict[str, JSON], /, *, repository: str, workflow_id: str, chunk: _Chunk) -> None:
         chunk.listed.add(node["id"])
         created_at = _normalize(node["createdAt"])
         newest = chunk.newest.setdefault(repository, {})
@@ -267,36 +439,71 @@ class Scanner:
             created_at=created_at,
             updated_at=_normalize(node["updatedAt"]),
         ):
-            chunk.to_fetch[node["id"]] = repository
+            chunk.to_fetch[node["id"]] = (repository, created_at)
 
-    def _fetch_details(self, chunk: _Chunk, /) -> None:
-        for batch in _batches(list(chunk.to_fetch), queries.RUN_DETAILS_PER_QUERY):
-            data = self._client.graphql(queries.RUN_DETAILS, {"ids": batch})
-            for node_id, node in zip(batch, data["nodes"], strict=True):
-                # A run deleted since it was listed comes back null
+    def _ask_details(self, node_ids: list[str], retries: int, /) -> list[JSON]:
+        nodes: list[JSON] = self._client.graphql(queries.RUN_DETAILS, {"ids": node_ids}, retries=retries)["nodes"]
+        return nodes
+
+    def _fetch_details(self, chunk: _Chunk, /, *, result: ScanResult, fewest: int) -> None:
+        """Record the runs waiting to be fetched, in batches, for as long as at least `fewest` of them are waiting."""
+        while len(chunk.to_fetch) >= fewest:
+            batch = dict(itertools.islice(chunk.to_fetch.items(), queries.RUN_DETAILS_PER_QUERY))
+            answered, unanswered = self._in_halves(list(batch), self._ask_details)
+            new_records: list[Record] = []
+            for node_id, node in answered:
+                # Null for a run deleted since it was listed
                 if not node:
                     continue
-                record = build_record(node)
-                if record["status"] != "completed":
-                    chunk.pending[node_id] = (chunk.to_fetch[node_id], record["created_at"])
+                try:
+                    record = build_record(node, attempt_started_at=self._attempt_start(node))
+                    validate_record(record)
+                except ValueError as exception:
+                    result.warnings.append(f"{batch[node_id][0]}: {exception}")
+                    chunk.pending[node_id] = batch[node_id]
                     continue
-                validate_record(record)
-                chunk.records.append(record)
+                if record["status"] != "completed":
+                    chunk.pending[node_id] = batch[node_id]
+                    continue
+                new_records.append(record)
+            for node_id in unanswered:
+                result.warnings.append(f"{batch[node_id][0]}: GitHub did not answer about the run {node_id}")
+                chunk.pending[node_id] = batch[node_id]
+
+            for repository, count in self._store.append(new_records).items():
+                result.appended[repository] = result.appended.get(repository, 0) + count
+            for node_id in batch:
+                del chunk.to_fetch[node_id]
+
+    def _attempt_start(self, node: JSON, /) -> str | None:
+        """Return when the latest attempt of a run that was re-run started, which only the REST API says."""
+        if node["runAttempt"] == 1:
+            return None
+        repository = node["checkSuite"]["repository"]["nameWithOwner"]
+        path = f"/repos/{repository}/actions/runs/{node['databaseId']}/attempts/{node['runAttempt']}"
+        try:
+            started_at: str | None = self._client.rest(path).data.get("run_started_at")
+        except GitHubError as error:
+            self._tolerate(error)
+            return None
+        return started_at
 
     def _commit(self, repositories: list[str], /, *, chunk: _Chunk) -> None:
-        """Record the progress of a finished chunk in the cache."""
+        """Note the progress of a finished chunk in the cache."""
         oldest_pending = format_datetime(self._now() - PENDING_EXPIRY)
         for repository in repositories:
             state = self._cache.repository_state(repository)
-            if repository in chunk.probes:
-                state["runs_etag"] = chunk.probes[repository].etag
-                for workflow_id, created_at in chunk.newest.get(repository, {}).items():
-                    state["workflows"][workflow_id] = max(state["workflows"].get(workflow_id, created_at), created_at)
+            state["checked_at"] = format_datetime(self._now())
             state["pending"] = {
                 node_id: created_at
                 for node_id, (pending_repository, created_at) in chunk.pending.items()
                 if pending_repository == repository and created_at >= oldest_pending
             }
+            if repository in chunk.probes and repository not in chunk.incomplete:
+                state["runs_etag"] = chunk.probes[repository].etag
+                state["runs_digest"] = chunk.probes[repository].digest
+                for workflow_id, created_at in chunk.newest.get(repository, {}).items():
+                    state["workflows"][workflow_id] = max(state["workflows"].get(workflow_id, created_at), created_at)
 
 
 def render_summary(result: ScanResult, /) -> str:
@@ -313,6 +520,9 @@ def render_summary(result: ScanResult, /) -> str:
         + (f" ({usage.graphql_points_remaining} remaining)" if usage.graphql_points_remaining is not None else "")
         + f", plus {usage.graphql_cached} answered from the cache",
     ]
+    lines += [f"- `{old}` is now `{new}`; its records were moved" for old, new in result.renamed.items()]
+    if result.failed:
+        lines += ["", f"**Failed:** {result.failed}"]
     if result.stopped_early:
         lines += ["", f"**Stopped early:** {result.stopped_early}. The next scan carries on from here."]
     if result.appended:

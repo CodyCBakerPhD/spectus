@@ -42,6 +42,25 @@ def _duplicates(values: list[str], /) -> list[str]:
     return duplicates
 
 
+def _schema_problems(instance: object, /, *, schema_path: pathlib.Path) -> list[str]:
+    schema = json.loads(schema_path.read_text())
+    validator = jsonschema.Draft201909Validator(schema, format_checker=jsonschema.Draft201909Validator.FORMAT_CHECKER)
+    return [
+        f"{'/'.join(str(part) for part in error.absolute_path) or '(root)'}: {error.message}"
+        for error in sorted(
+            validator.iter_errors(instance),
+            key=lambda error: [str(part) for part in error.absolute_path],
+        )
+    ]
+
+
+def _unique(values: list[str], /) -> tuple[str, ...]:
+    first_spellings: dict[str, str] = {}
+    for value in values:
+        first_spellings.setdefault(value.casefold(), value)
+    return tuple(first_spellings.values())
+
+
 def validate_config_text(
     text: str,
     /,
@@ -72,15 +91,7 @@ def validate_config_text(
     except json.JSONDecodeError as exception:
         return [f"not valid JSON: {exception}"]
 
-    schema = json.loads(schema_path.read_text())
-    validator = jsonschema.Draft201909Validator(schema, format_checker=jsonschema.Draft201909Validator.FORMAT_CHECKER)
-    problems = [
-        f"{'/'.join(str(part) for part in error.absolute_path) or '(root)'}: {error.message}"
-        for error in sorted(
-            validator.iter_errors(instance),
-            key=lambda error: [str(part) for part in error.absolute_path],
-        )
-    ]
+    problems = _schema_problems(instance, schema_path=schema_path)
     if problems:
         return problems
 
@@ -97,17 +108,21 @@ def load_config(path: pathlib.Path, /) -> Config:
     """
     Read and validate a `config.json`, raising `ValueError` with every problem found if it is invalid.
 
-    Formatting is left to the CI check on the `config` branch; a scan only needs the contents to be valid.
+    Formatting and repeated entries are left to the check on pull requests into the `config` branch: a scan can use the
+    configuration all the same, and two pull requests that each add a repository can merge into one that lists it twice.
     """
-    text = path.read_text()
-    problems = validate_config_text(text, check_format=False)
+    try:
+        instance = json.loads(path.read_text())
+    except json.JSONDecodeError as exception:
+        problems = [f"not valid JSON: {exception}"]
+    else:
+        problems = _schema_problems(instance, schema_path=CONFIG_SCHEMA_PATH)
     if problems:
         message = f"Invalid configuration {path}:\n" + "\n".join(f"  - {problem}" for problem in problems)
         raise ValueError(message)
 
-    instance = json.loads(text)
     return Config(
-        organizations=tuple(instance["organizations"]),
-        repositories=tuple(instance["repositories"]),
+        organizations=_unique(instance["organizations"]),
+        repositories=_unique(instance["repositories"]),
         include_forks=bool(instance.get("include_forks") or False),
     )

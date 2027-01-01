@@ -67,6 +67,9 @@ def _scan(arguments: argparse.Namespace, /) -> int:
     print(summary)
     _write_github_file("GITHUB_STEP_SUMMARY", summary)
     _write_github_file("GITHUB_OUTPUT", f"appended={sum(result.appended.values())}\n")
+    if result.failed:
+        print(f"::error::{result.failed}")
+        return 1
     return 0
 
 

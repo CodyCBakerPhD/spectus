@@ -31,6 +31,7 @@ classes:
       - workflow_name
       - workflow_path
       - run_number
+      - run_attempt
       - event
       - status
       - conclusion
@@ -51,7 +52,7 @@ slots:
     required: true
     minimum_value: 1
   repository:
-    description: The repository the run belongs to, as `owner/name`.
+    description: The repository the run belongs to, as `owner/name`, by the name it had when the run was recorded.
     range: RepositoryName
     required: true
   workflow_name:
@@ -61,6 +62,11 @@ slots:
     description: The path of the workflow file within its repository, such as `.github/workflows/tests.yml`.
   run_number:
     description: The number of the run within its workflow.
+    range: integer
+    required: true
+    minimum_value: 1
+  run_attempt:
+    description: Which attempt of the run this is the state of, counting from 1; higher once the run was re-run.
     range: integer
     required: true
     minimum_value: 1
@@ -83,7 +89,7 @@ slots:
     range: datetime
     required: true
   started_at:
-    description: When the first job of the latest attempt of the run started.
+    description: When the first job of the latest attempt of the run started; jobs carried over from an earlier attempt are left out.
     range: datetime
   completed_at:
     description: When the last job of the latest attempt of the run completed.

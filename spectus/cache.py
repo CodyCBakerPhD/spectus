@@ -6,11 +6,12 @@ API calls, not data: the records on the `data` branch are what decides whether a
 looks back over the backfill window again and appends nothing it already has.
 
 - `rest.json` holds the ETag and body of each cached REST response, so that a repeated request can be made
-  conditional; GitHub answers an unchanged resource with `304 Not Modified`, which costs no rate limit.
+  conditional; GitHub answers an unchanged resource with `304 Not Modified`, which costs no rate limit. An ETag only
+  matches for the token it was given to.
 - `graphql.json` holds GraphQL responses that are reused until they expire, such as the repositories of an
   organization.
-- `state.json` holds the progress of the scan per repository: the ETag of its latest workflow runs, the newest run
-  seen of each workflow, and the runs that had not finished when last seen.
+- `state.json` holds the progress of the scan per repository: the ETag and a digest of its newest workflow run, when it
+  was last checked, the newest run seen of each workflow, and the runs that had not finished when last seen.
 """
 
 import datetime
@@ -59,7 +60,27 @@ class Cache:
 
     def repository_state(self, repository: str, /) -> dict[str, JSON]:
         """Return the mutable progress record of a repository, creating an empty one if there is none."""
-        return self.state.setdefault(repository, {"runs_etag": None, "workflows": {}, "pending": {}})
+        empty: dict[str, JSON] = {
+            "runs_etag": None,
+            "runs_digest": None,
+            "checked_at": None,
+            "workflows": {},
+            "pending": {},
+        }
+        return self.state.setdefault(repository, empty)
+
+    def last_checked(self, repository: str, /) -> str:
+        """Return when a repository was last checked, or an empty string, which sorts first, if it never was."""
+        return (self.state.get(repository) or {}).get("checked_at") or ""
+
+    def forget(self, repository: str, /) -> None:
+        """Drop the progress of a repository, so that it is scanned as if for the first time."""
+        self.state.pop(repository, None)
+
+    def rename(self, old: str, new: str, /) -> None:
+        """Carry the progress of a repository over to its new name, unless that name already has some."""
+        if old in self.state:
+            self.state.setdefault(new, self.state.pop(old))
 
     def forget_all_but(self, repositories: list[str], /) -> None:
         """Drop the progress and cached responses of every repository not among `repositories`."""

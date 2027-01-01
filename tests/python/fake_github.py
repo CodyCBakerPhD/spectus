@@ -1,8 +1,9 @@
 """
 An in-memory GitHub that answers the REST and GraphQL requests a scan makes.
 
-Repositories hold workflows, and workflows hold runs. REST responses carry an ETag derived from their body and answer
-a matching `If-None-Match` with `304 Not Modified`, as GitHub does. GraphQL queries are recognized by what they select.
+Repositories hold workflows, and workflows hold runs. REST responses carry an ETag derived from their body and the token
+of the request, and answer a matching `If-None-Match` with `304 Not Modified`, as GitHub does. GraphQL queries are
+recognized by what they select.
 """
 
 import dataclasses
@@ -31,6 +32,8 @@ class Run:
     sha: str = "0" * 40
     actor: str | None = "octocat"
     jobs: list[tuple[str | None, str | None]] = dataclasses.field(default_factory=list)
+    attempt: int = 1
+    attempt_started_at: str | None = None
 
     @property
     def node_id(self) -> str:
@@ -68,6 +71,11 @@ class FakeGitHub:
         self.requests: list[tuple[str, str, dict[str, str], typing.Any]] = []
         self.graphql_errors: list[dict] = []
         self.failures: list[HttpResponse] = []
+        # Node ids, or the names of owners and repositories, to the response of any GraphQL query that involves them
+        self.unanswerable: dict[str, HttpResponse] = {}
+        # GraphQL points left, with each query costing one, and REST requests left; None for as many as it takes
+        self.points: int | None = None
+        self.rest_quota: int | None = None
         self._next_run_id = 1000
 
     # ── Building the world ──────────────────────────────────────────────────────────────────────────────────────────
@@ -116,16 +124,24 @@ class FakeGitHub:
             return self.failures.pop(0)
         if method == "POST":
             return self._graphql(payload)
+        if self.rest_quota is not None:
+            if self.rest_quota == 0:
+                return _response(403, headers={"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1792332000"})
+            self.rest_quota -= 1
         return self._rest(url, headers)
 
     def _with_etag(self, payload: object, headers: dict[str, str]) -> HttpResponse:
-        etag = 'W/"' + hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()[:16] + '"'
+        salted = json.dumps([headers["Authorization"], payload], sort_keys=True)
+        etag = 'W/"' + hashlib.sha256(salted.encode()).hexdigest()[:16] + '"'
         if headers.get("If-None-Match") == etag:
             return _response(304, headers={"etag": etag})
         return _response(200, payload, headers={"etag": etag})
 
     def _rest(self, url: str, headers: dict[str, str]) -> HttpResponse:
         parsed = urllib.parse.urlparse(url.removeprefix(API_URL))
+        attempt = re.fullmatch(r"/repos/[^/]+/[^/]+/actions/runs/(\d+)/attempts/(\d+)", parsed.path)
+        if attempt is not None:
+            return self._attempt(int(attempt.group(1)), int(attempt.group(2)))
         match = re.fullmatch(r"/repos/([^/]+/[^/]+)/actions/(runs|workflows)", parsed.path)
         repository = self.repositories.get(match.group(1)) if match else None
         if match is None or repository is None:
@@ -144,12 +160,34 @@ class FakeGitHub:
             reverse=True,
         )
         newest = [
-            {"id": run.database_id, "status": run.status.lower(), "updated_at": run.updated_at} for run in runs[:1]
+            {
+                "id": run.database_id,
+                "run_attempt": run.attempt,
+                "status": run.status.lower(),
+                "conclusion": run.conclusion,
+                "updated_at": run.updated_at,
+            }
+            for run in runs[:1]
         ]
         return self._with_etag({"total_count": len(runs), "workflow_runs": newest}, headers)
 
+    def _attempt(self, run_id: int, number: int) -> HttpResponse:
+        for workflow in self._workflows_by_id().values():
+            for run in workflow.runs:
+                if run.database_id == run_id and run.attempt == number and run.attempt_started_at is not None:
+                    return _response(200, {"id": run_id, "run_started_at": run.attempt_started_at})
+        return _response(404, {"message": "Not Found"})
+
     def _graphql(self, payload: dict) -> HttpResponse:
         query, variables = payload["query"], payload["variables"]
+        if self.points is not None:
+            if self.points == 0:
+                return _response(200, {"errors": [{"type": "RATE_LIMIT", "code": "graphql_rate_limit"}]})
+            self.points -= 1
+        asked = json.dumps(variables)
+        for involved, response in self.unanswerable.items():
+            if f'"{involved}"' in asked:
+                return response
         if "repositoryOwner" in query:
             data = self._owner_repositories(variables)
         elif "repository(owner:" in query:
@@ -163,10 +201,10 @@ class FakeGitHub:
             raise AssertionError(message)
 
         data["rateLimit"] = {"cost": 1, "remaining": 4999}
-        response: dict = {"data": data}
+        answer: dict = {"data": data}
         if self.graphql_errors:
-            response["errors"] = self.graphql_errors
-        return _response(200, response)
+            answer["errors"] = self.graphql_errors
+        return _response(200, answer)
 
     def _owner_repositories(self, variables: dict) -> dict:
         login = variables["login"].casefold()
@@ -250,6 +288,7 @@ class FakeGitHub:
             "id": run.node_id,
             "databaseId": run.database_id,
             "runNumber": run.run_number,
+            "runAttempt": run.attempt,
             "event": run.event,
             "createdAt": run.created_at,
             "updatedAt": run.updated_at,

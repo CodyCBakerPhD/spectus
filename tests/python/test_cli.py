@@ -6,7 +6,7 @@ import pytest
 
 import spectus.__main__ as cli
 from spectus.config import format_config
-from spectus.github import GitHubClient
+from spectus.github import GitHubClient, HttpResponse
 
 from .fake_github import FakeGitHub
 
@@ -63,6 +63,19 @@ def test_scan_appends_and_reports(monkeypatch, tmp_path: pathlib.Path, capsys):
     assert "Records appended: 1" in summary_path.read_text()
     assert output_path.read_text() == "appended=1\n"
     assert len(list((tmp_path / "data/data/con/spectus").glob("*.jsonl"))) == 1
+
+
+def test_scan_fails_when_github_rejects_the_token(monkeypatch, tmp_path: pathlib.Path, capsys):
+    def reject(**kwargs):
+        return HttpResponse(status=401, headers={}, body=b'{"message": "Bad credentials"}')
+
+    monkeypatch.setattr(cli, "GitHubClient", lambda **kwargs: GitHubClient(**kwargs, transport=reject))
+    config_path = tmp_path / "config.json"
+    config_path.write_text(format_config({"organizations": ["con"], "repositories": []}))
+    monkeypatch.setenv("GITHUB_TOKEN", "token")
+    monkeypatch.delenv("GITHUB_STEP_SUMMARY", raising=False)
+    assert run(monkeypatch, "scan", "--config", str(config_path), "--data-dir", str(tmp_path / "data")) == 1
+    assert "::error::GraphQL query returned 401" in capsys.readouterr().out
 
 
 def test_scan_warns_when_stopped_early(monkeypatch, tmp_path: pathlib.Path, capsys):

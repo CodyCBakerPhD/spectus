@@ -6,10 +6,9 @@ ids at once, since one query over many nodes costs about as much as a query over
 """
 
 PAGE_SIZE = 100
-# The most nodes `nodes(ids:)` accepts at once
-MAXIMUM_IDS = 100
-# Workflow runs per page when listing the runs of a workflow
-RUNS_PAGE_SIZE = 25
+# Workflow runs on the first page of a workflow, which usually reaches the newest run already seen, and on later ones
+FIRST_RUNS_PAGE_SIZE = 25
+RUNS_PAGE_SIZE = 100
 # Workflows listed per query; each of them is a separately paginated connection
 WORKFLOWS_PER_QUERY = 25
 # Runs whose details are fetched per query; each brings up to CHECK_RUNS_PER_RUN jobs with it
@@ -45,6 +44,7 @@ query ($ids: [ID!]!) {{
       id
       databaseId
       runNumber
+      runAttempt
       event
       createdAt
       updatedAt
@@ -97,9 +97,10 @@ def workflow_runs_query(pages: list[tuple[str, str | None]], /) -> tuple[str, di
     """
     arguments = ", ".join(f"$id{index}: ID!, $after{index}: String" for index in range(len(pages)))
     fields = "\n".join(
-        f"  w{index}: node(id: $id{index}) {{ ... on Workflow {{ runs(first: {RUNS_PAGE_SIZE}, after: $after{index}) "
+        f"  w{index}: node(id: $id{index}) {{ ... on Workflow {{ runs("
+        f"first: {RUNS_PAGE_SIZE if after else FIRST_RUNS_PAGE_SIZE}, after: $after{index}) "
         "{ pageInfo { hasNextPage endCursor } nodes { id databaseId createdAt updatedAt checkSuite { status } } } } }"
-        for index in range(len(pages))
+        for index, (_, after) in enumerate(pages)
     )
     variables: dict[str, str | None] = {}
     for index, (workflow_id, after) in enumerate(pages):

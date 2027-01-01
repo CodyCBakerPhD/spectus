@@ -129,6 +129,13 @@ def test_secondary_rate_limits_are_waited_out():
     assert sleeps == [30]
 
 
+def test_secondary_rate_limits_without_a_wait_are_given_a_minute():
+    limited = HttpResponse(status=403, headers={}, body=b'{"message": "You have exceeded a secondary rate limit"}')
+    client, sleeps = client_for(ScriptedTransport(limited, ok({})))
+    client.rest("/x")
+    assert sleeps == [60]
+
+
 def test_an_exhausted_rate_limit_raises():
     transport = ScriptedTransport(status(403, **{"x-ratelimit-remaining": "0", "x-ratelimit-reset": "1792332000"}))
     client, _ = client_for(transport)
@@ -192,11 +199,27 @@ def test_graphql_raises_on_other_errors():
         client.graphql("query {")
 
 
-def test_graphql_raises_on_its_rate_limit():
-    transport = ScriptedTransport(ok({"data": None, "errors": [{"type": "RATE_LIMITED", "message": "API rate limit"}]}))
-    client, _ = client_for(transport)
+@pytest.mark.parametrize(
+    "response",
+    [
+        ok({"data": None, "errors": [{"type": "RATE_LIMITED", "message": "API rate limit"}]}),
+        ok({"errors": [{"type": "RATE_LIMIT", "code": "graphql_rate_limit"}]}),
+        ok({"errors": [{"message": "API rate limit already exceeded"}]}, **{"x-ratelimit-remaining": "0"}),
+    ],
+)
+def test_graphql_raises_on_its_rate_limit(response):
+    client, _ = client_for(ScriptedTransport(response))
     with pytest.raises(RateLimitError):
         client.graphql("query { x }")
+
+
+def test_graphql_retries_as_often_as_asked():
+    transport = ScriptedTransport(*[status(502)] * 2)
+    client, sleeps = client_for(transport)
+    with pytest.raises(GitHubError, match="502") as raised:
+        client.graphql("query { x }", retries=1)
+    assert raised.value.is_outage
+    assert sleeps == [1]
 
 
 def test_graphql_raises_on_http_errors():

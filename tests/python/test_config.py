@@ -87,6 +87,21 @@ def test_load_config(tmp_path: pathlib.Path):
     )
 
 
+def test_load_config_merges_repeated_entries(tmp_path: pathlib.Path):
+    path = tmp_path / "config.json"
+    path.write_text(format_config({"organizations": ["con", "dandi", "CON"], "repositories": ["a/b", "c/d", "a/B"]}))
+    loaded = load_config(path)
+    assert loaded.organizations == ("con", "dandi")
+    assert loaded.repositories == ("a/b", "c/d")
+
+
+def test_load_config_reports_invalid_json(tmp_path: pathlib.Path):
+    path = tmp_path / "config.json"
+    path.write_text("{")
+    with pytest.raises(ValueError, match="not valid JSON"):
+        load_config(path)
+
+
 def test_load_config_defaults_to_skipping_forks(tmp_path: pathlib.Path):
     path = tmp_path / "config.json"
     path.write_text(format_config(VALID))

@@ -35,11 +35,13 @@ The `Validate config` workflow checks it against the schema on `main`, along wit
 Since the `config` branch carries no workflows of its own, that check reaches pull requests into it through `pull_request_target`, which always runs the workflow as it is on `main`.
 It reads the pull request's `config.json` as data and runs nothing from it.
 The current configuration is also checked every day, and whenever the schema changes.
+Should two pull requests that add the same entry both be merged, that check reports the repeated entry, and scans read it as listed once.
 
 To check a configuration locally:
 
 ```bash
-pip install --group scan
+python -m pip install --upgrade "pip>=25.1"  # the first version with --group
+python -m pip install --group scan
 python -m spectus validate-config path/to/config.json
 ```
 
@@ -49,7 +51,7 @@ The `data` branch holds `data/{owner}/{repository}/{YYYYMM}.jsonl`.
 Each line is a JSON object whose only key is the minute the run was created (UTC, `YYYY-MM-DDTHH:MM`), and whose value is one record:
 
 ```json
-{"2026-10-17T09:00":{"id":18000000001,"repository":"con/spectus","workflow_name":"Tests","workflow_path":".github/workflows/tests.yml","run_number":42,"event":"push","status":"completed","conclusion":"success","created_at":"2026-10-17T09:00:12Z","updated_at":"2026-10-17T09:06:40Z","started_at":"2026-10-17T09:00:20Z","completed_at":"2026-10-17T09:06:38Z","duration_seconds":378,"head_branch":"main","head_sha":"…","actor":"octocat","url":"https://github.com/con/spectus/actions/runs/18000000001"}}
+{"2026-10-17T09:00":{"id":18000000001,"repository":"con/spectus","workflow_name":"Tests","workflow_path":".github/workflows/tests.yml","run_number":42,"run_attempt":1,"event":"push","status":"completed","conclusion":"success","created_at":"2026-10-17T09:00:12Z","updated_at":"2026-10-17T09:06:40Z","started_at":"2026-10-17T09:00:20Z","completed_at":"2026-10-17T09:06:38Z","duration_seconds":378,"head_branch":"main","head_sha":"…","actor":"octocat","url":"https://github.com/con/spectus/actions/runs/18000000001"}}
 ```
 
 A file holds the runs created in its month.
@@ -57,27 +59,41 @@ The schema of a record is [`schemas/workflow_run.yaml`](../../schemas/workflow_r
 
 Only finished runs are recorded.
 Lines are only ever appended, never rewritten, and a record is never appended twice: what a file already holds decides what is new.
-A run is told apart by its ID and the time it was last updated, so a run that is re-run after it was recorded is recorded again, in its new state.
+A run is told apart by its ID and the time it was last updated, so a run that is re-run after it was recorded is recorded again, in its new state and with a higher `run_attempt`.
+
+When a repository is renamed or transferred, its files move to its new name.
+The records in them keep the name the repository had when they were written.
 
 `started_at` and `completed_at` are when the first job of the latest attempt started and its last job finished, and `duration_seconds` is the time between them.
+Jobs that a partial re-run carried over from an earlier attempt are left out.
 They are taken from the run's first 100 jobs.
 
 ## How a scan stays cheap
 
 1. **Repositories.** The public repositories of each organization, and each listed repository, are looked up through GraphQL, which also follows renames.
    The answer is cached for six hours.
-2. **Change detection.** The newest run of each repository is requested from the REST API with the ETag of the previous scan.
-   GitHub answers `304 Not Modified` when nothing changed, which does not count against the rate limit, and that repository is skipped.
+2. **Change detection.** The newest run of each repository is requested from the REST API, and a repository whose newest run looks as it did in the previous scan is skipped.
+   The request carries the ETag of the previous scan, to which GitHub answers `304 Not Modified`, at no cost to the rate limit, when nothing changed.
+   That only works with a token that stays the same: an ETag depends on the token it was given to, and every GitHub Actions job has a token of its own.
+   Without a `SPECTUS_TOKEN` (see [Setup](#setup)), this step costs one request per repository.
 3. **Listing.** For a repository that changed, its workflows are listed (REST, also conditional), and the newest runs of all of its workflows are paged through with GraphQL, many workflows per query, back to the newest run the previous scan saw.
    On a repository's first scan, it pages back 90 days.
 4. **Details.** The finished runs not yet recorded are fetched through GraphQL in batches of 50, along with the runs that had not finished when last seen, which are looked up directly by ID.
 
-What a scan leaves for the next (the ETags and cached responses, the newest run seen of each workflow, and the unfinished runs) is kept with `actions/cache`.
+What a scan leaves for the next (the ETags and cached responses, what the newest run of each repository looked like, the newest run seen of each workflow, and the unfinished runs) is kept with `actions/cache`.
 The cache is saved only once the records it describes are pushed.
 Losing it costs API calls, not data: the scan looks back again, and appends nothing the `data` branch already has.
+Likewise, a repository without records is scanned from the start, so the `data` branch can be deleted to have it built again.
 
-Repositories are scanned in chunks of 25, and a scan stops starting new chunks after 40 minutes or when the rate limit runs out, keeping what it finished.
-The next scan carries on from there.
+## When a scan cannot finish
+
+A scan stops after 40 minutes, or when the rate limit runs out.
+Records are appended as they are fetched, so what it got is kept.
+Repositories are scanned in chunks of 25, least recently checked first, so the next scan starts with those this one did not get to.
+
+What GitHub fails to answer, or refuses, is asked about in smaller and smaller batches, until what fails is a single workflow or run.
+That one is reported as a warning and tried again by the next scan, and everything else goes on.
+Only a rejected token, or GitHub being down altogether, fails the scan.
 
 Each run writes a summary of what it found and what it spent: REST requests and how many were `304`, and GraphQL points.
 
@@ -85,14 +101,18 @@ Each run writes a summary of what it found and what it spent: REST requests and 
 
 From the Actions tab, `Scan workflow runs` can be run with:
 
-- **force**: list the newest runs of every repository, even those whose newest run looks unchanged.
-  This picks up re-runs of older runs, which the change detection does not see.
+- **force**: list the last 30 days of runs of every repository, even those whose newest run looks unchanged.
+  This picks up re-runs of older runs, which the change detection does not see; GitHub allows a run to be re-run for 30 days.
+  A scan does this by itself once a day.
 - **backfill-days**: how far back to look on the first scan of a repository.
 
 Locally, with a token that can read the repositories:
 
 ```bash
-pip install --group scan
+python -m pip install --upgrade "pip>=25.1"
+python -m pip install --group scan
+git fetch origin config data
+git show origin/config:config.json > config.json
 git worktree add data-branch data
 GITHUB_TOKEN=... python -m spectus scan --config config.json --data-dir data-branch --cache-dir .spectus-cache
 ```
@@ -101,7 +121,7 @@ GITHUB_TOKEN=... python -m spectus scan --config config.json --data-dir data-bra
 
 1. Create the `config` branch with only `config.json` on it, if it does not exist yet.
 2. Optionally, add a repository secret named `SPECTUS_TOKEN` holding a personal access token.
-   The workflow's own token works for public repositories, but GraphQL allows it only 1,000 points an hour; a personal access token gets 5,000.
+   The workflow's own token works for public repositories, but it is allowed only 1,000 REST requests and 1,000 GraphQL points an hour; a personal access token gets 5,000 of each, and only with one do unchanged repositories cost nothing.
    A fine-grained token with read-only access to public repositories is enough.
 3. Run `Scan workflow runs` once by hand.
    The first scan creates the `data` branch.
@@ -109,16 +129,17 @@ GITHUB_TOKEN=... python -m spectus scan --config config.json --data-dir data-bra
 ## Development
 
 ```bash
-pip install --group test
+python -m pip install --upgrade "pip>=25.1"
+python -m pip install --group test
 python -m pytest
 ```
 
-The tests run the scan against an in-memory GitHub (`tests/python/fake_github.py`) that answers the REST and GraphQL requests a scan makes, ETags included.
+The tests run the scan against an in-memory GitHub (`tests/python/fake_github.py`) that answers the REST and GraphQL requests a scan makes, ETags and failures included.
 
 After changing a LinkML schema, regenerate its JSON Schema export:
 
 ```bash
-pip install --group schemas
+python -m pip install --group schemas
 python scripts/generate_json_schemas.py
 ```
 

@@ -48,9 +48,14 @@ def cache_dir(tmp_path: pathlib.Path) -> pathlib.Path:
 def make_scanner(github: FakeGitHub, clock: Clock, data_dir: pathlib.Path, cache_dir: pathlib.Path):
     """Build a scanner as a fresh scan would: reading the cache and the data branch from disk."""
 
-    def make(*, backfill_days: float = 90, force: bool = False) -> tuple[Scanner, GitHubClient]:
+    def make(
+        *,
+        backfill_days: float = 90,
+        force: bool = False,
+        token: str = "token",  # noqa: S107 (made up)
+    ) -> tuple[Scanner, GitHubClient]:
         cache = Cache(cache_dir)
-        client = GitHubClient(token="token", cache=cache, transport=github, sleep=lambda _: None, now=clock)
+        client = GitHubClient(token=token, cache=cache, transport=github, sleep=lambda _: None, now=clock)
         scanner = Scanner(
             client=client,
             cache=cache,
