@@ -52,6 +52,7 @@ describe("read_run", () => {
             started_at: rerun.completed_at,
         };
         expect(read_run({ ...rerun, ...times })).not.toBeNull();
+        expect(read_run({ ...RUN, updated_at: "2029-01-01T00:00:00Z" })).not.toBeNull();
     });
 
     it.each([null, undefined, 7, "text", []])("does not read %j", (value) => {

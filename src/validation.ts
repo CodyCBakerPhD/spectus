@@ -74,7 +74,8 @@ export function read_run(value: unknown): WorkflowRun | null {
     }
     const checked = run as unknown as WorkflowRun;
     const created = Date.parse(checked.created_at);
-    const times = [checked.updated_at, checked.triggered_at, checked.started_at, checked.completed_at];
+    // Not when it was last updated: that can be long after, and nothing is drawn from it
+    const times = [checked.triggered_at, checked.started_at, checked.completed_at];
     const is_plausible = times.every((time) => time === null || Math.abs(Date.parse(time) - created) <= LONGEST_RUN_MS);
     return is_plausible ? checked : null;
 }
