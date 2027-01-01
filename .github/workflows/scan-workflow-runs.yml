@@ -7,10 +7,11 @@ name: Scan workflow runs
 on:
   schedule:
     - cron: '23 * * * *'  # Every hour
+    - cron: '53 4 * * *'  # Every day, with `force`, to pick up re-runs of runs that are not their repository's newest
   workflow_dispatch:
     inputs:
       force:
-        description: 'List the newest runs of every repository, even those whose newest run looks unchanged'
+        description: 'List the last 30 days of runs of every repository, even those whose newest run looks unchanged'
         type: boolean
         default: false
       backfill-days:
@@ -33,7 +34,7 @@ jobs:
     permissions:
       contents: write
     outputs:
-      appended: ${{ steps.scan.outputs.appended }}
+      pushed: ${{ steps.push.outputs.pushed }}
     steps:
       - name: Checkout main
         uses: actions/checkout@v7
@@ -48,9 +49,21 @@ jobs:
           path: config
           persist-credentials: false
 
+      - name: Look for the data branch
+        id: look
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          url="https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git ls-remote --exit-code "$url" refs/heads/data > /dev/null; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          elif [[ $? -ne 2 ]]; then
+            echo "::error::Could not find out whether there is a data branch."
+            exit 1
+          fi
+
       - name: Checkout data
-        id: checkout-data
-        continue-on-error: true
+        if: steps.look.outputs.exists == 'true'
         uses: actions/checkout@v7
         with:
           ref: data
@@ -58,11 +71,10 @@ jobs:
 
       # The first scan starts the branch, with no history shared with any other
       - name: Start the data branch
-        if: steps.checkout-data.outcome == 'failure'
+        if: steps.look.outputs.exists != 'true'
         env:
           TOKEN: ${{ github.token }}
         run: |
-          rm -rf data
           git init --quiet --initial-branch=data data
           git -C data remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
 
@@ -90,7 +102,7 @@ jobs:
           # A token of your own (see docs/workflow_runs/README.md) raises the GraphQL rate limit from 1,000 points an hour
           GITHUB_TOKEN: ${{ secrets.SPECTUS_TOKEN || github.token }}
           BACKFILL_DAYS: ${{ inputs.backfill-days || 90 }}
-          FORCE: ${{ inputs.force && '--force' || '' }}
+          FORCE: ${{ (inputs.force || github.event.schedule == '53 4 * * *') && '--force' || '' }}
         run: >
           python -m spectus scan
           --config ../config/config.json
@@ -116,6 +128,7 @@ jobs:
           git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
             commit --quiet -m "Appended ${APPENDED:-new} workflow run records"
           git push origin HEAD:data
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
 
       # Only once the records it describes are pushed, or a later scan would skip what was never saved
       - name: Save the scan cache
@@ -128,7 +141,8 @@ jobs:
   deploy:
     name: Deploy
     needs: [scan]
-    if: needs.scan.outputs.appended != '' && needs.scan.outputs.appended != '0'
+    # Also after a scan that failed partway: what it pushed should show
+    if: always() && needs.scan.outputs.pushed == 'true'
     uses: ./.github/workflows/refresh-pages.yml
     permissions:
       contents: write

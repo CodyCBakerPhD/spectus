@@ -142,7 +142,8 @@ jobs:
           password: ${{ secrets.MAIL_PASSWORD }}
           subject: "CI Warning: `spectus` Weekly tests"
           to: ${{ secrets.MAIL_TO }}
-          from: spectus
+          # It has to hold an address: the action refuses a bare name
+          from: spectus <${{ secrets.MAIL_USERNAME }}>
           body: |
             The weekly test run for the spectus repository has detected warnings or failures.
 

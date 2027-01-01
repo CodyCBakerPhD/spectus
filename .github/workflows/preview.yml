@@ -13,7 +13,9 @@ on:
       - synchronize
       - closed
 
-concurrency: preview-${{ github.ref }}
+# By number, since a merged pull request's `closed` event is on the branch it was
+# merged into: its removal has to wait for a build of the same pull request.
+concurrency: preview-${{ github.event.number }}
 
 jobs:
   build-preview:
@@ -36,15 +38,10 @@ jobs:
         if: github.event.action != 'closed'
         run: npm ci
 
-      # The records the site is drawn from; the first scan creates the branch
+      # The records the site is drawn from
       - name: Checkout data
         if: github.event.action != 'closed'
-        continue-on-error: true
-        uses: actions/checkout@v7
-        with:
-          ref: data
-          path: data-branch
-          persist-credentials: false
+        uses: ./.github/actions/checkout-data
 
       - name: Build site
         if: github.event.action != 'closed'

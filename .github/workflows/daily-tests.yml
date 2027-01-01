@@ -32,7 +32,8 @@ jobs:
           password: ${{ secrets.MAIL_PASSWORD }}
           subject: "CI Failure: `spectus` Daily tests"
           to: ${{ secrets.MAIL_TO }}
-          from: spectus
+          # It has to hold an address: the action refuses a bare name
+          from: spectus <${{ secrets.MAIL_USERNAME }}>
           body: |
             The daily test run for the spectus repository has failed.
 

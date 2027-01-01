@@ -65,9 +65,17 @@ jobs:
           # names the pull request that run was for. A mismatch is also what
           # an outdated run looks like once a newer commit has been pushed;
           # that run's own deploy will publish the newer build instead.
-          PR_HEAD=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.head.sha + " " + .head.repo.full_name')
+          read -r PR_STATE PR_HEAD < <(
+            gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" --jq '.state + " " + .head.sha + " " + .head.repo.full_name'
+          )
           if [[ "$PR_HEAD" != "$HEAD_SHA $HEAD_REPO" ]]; then
             echo "Pull request #$PR_NUMBER is no longer at $HEAD_SHA from $HEAD_REPO; skipping."
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Nothing would remove the preview of a pull request closed meanwhile
+          if [[ "$PREVIEW_ACTION" == deploy && "$PR_STATE" != open ]]; then
+            echo "Pull request #$PR_NUMBER is closed; skipping."
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi

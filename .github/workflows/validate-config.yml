@@ -5,7 +5,8 @@ name: Validate config
 # `config` branch must hold that file and nothing else.
 #
 # What is checked:
-# - every pull request into `config`, as it would leave the branch;
+# - every pull request into `config`, at its newest commit. Two that each add the same entry can both pass and merge into
+#   a list that holds it twice; a scan reads that as listing it once, and the daily check reports it;
 # - the current `config` branch, whenever the schema changes on `main` or in a pull request into `main` (against the
 #   proposed schema), every day, and on demand.
 #
@@ -57,6 +58,8 @@ jobs:
           ref: ${{ github.event_name == 'pull_request_target' && github.event.pull_request.head.sha || 'config' }}
           path: config
           persist-credentials: false
+          # Needed for a pull request from a fork. Its files are only read, as said above, and no secret is in reach.
+          allow-unsafe-pr-checkout: true
 
       - name: Check that config.json is the only file
         working-directory: config

@@ -1,0 +1,28 @@
+name: Checkout data
+description: >-
+  Checks out the `data` branch to `data-branch/`, where the build takes its records from, or nothing if there is no such
+  branch yet. Any other failure is one: a site built without its records would be published as if there were none.
+
+runs:
+  using: composite
+  steps:
+    - name: Look for the data branch
+      id: look
+      shell: bash
+      run: |
+        if git ls-remote --exit-code origin refs/heads/data > /dev/null; then
+          echo "exists=true" >> "$GITHUB_OUTPUT"
+        elif [[ $? -eq 2 ]]; then
+          echo "::notice::There is no data branch yet; the first scan creates it."
+        else
+          echo "::error::Could not find out whether there is a data branch."
+          exit 1
+        fi
+
+    - name: Checkout the data branch
+      if: steps.look.outputs.exists == 'true'
+      uses: actions/checkout@v7
+      with:
+        ref: data
+        path: data-branch
+        persist-credentials: false

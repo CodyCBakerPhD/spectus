@@ -41,5 +41,6 @@ jobs:
           password: ${{ secrets.MAIL_PASSWORD }}
           subject: "CI Failure: `spectus` Weekly npm audit"
           to: ${{ secrets.MAIL_TO }}
-          from: spectus
+          # It has to hold an address: the action refuses a bare name
+          from: spectus <${{ secrets.MAIL_USERNAME }}>
           body: "The weekly npm audit check has failed for the spectus repository. Please review the audit report at ${{ github.server_url }}/${{ github.repository }}/actions/workflows/npm-audit.yml"
