@@ -569,6 +569,16 @@ def test_a_repository_is_recognized_after_another_took_its_name(  # noqa: PLR091
     assert make_scanner()[0].scan(wanted).renamed == {}
 
 
+def test_a_rename_is_followed_even_if_an_organization_cannot_be_looked_up(github, spectus, make_scanner, data_dir):
+    wanted = config(organizations=["locked"], repositories=["con/spectus"])
+    make_scanner()[0].scan(wanted)
+    github.rename("con/spectus", "dandi/spectus")
+    github.unanswerable["locked"] = graphql_error(type="FORBIDDEN")
+    result = make_scanner()[0].scan(wanted)
+    assert (result.renamed, result.appended) == ({"con/spectus": "dandi/spectus"}, {})
+    assert len(stored(data_dir, "dandi/spectus")) == 2
+
+
 def test_a_name_whose_former_repository_is_unaccounted_for_sits_out_a_scan(github, spectus, make_scanner, data_dir):
     wanted = config(repositories=["con/spectus"])
     make_scanner()[0].scan(wanted)
