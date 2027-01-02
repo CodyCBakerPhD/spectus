@@ -3,7 +3,7 @@ name: Preview
 # Builds the preview with a read-only token, so it is safe to run on pull
 # requests from forks. The build is handed to `preview-deploy.yml` as an
 # artifact, and that workflow — which runs from `main` with write access —
-# publishes it to `gh-pages`.
+# publishes it to `gh-pages`, except for those.
 
 on:
   pull_request:
@@ -40,9 +40,6 @@ jobs:
 
       - name: Build site
         if: github.event.action != 'closed'
-        env:
-          # A repository variable: where the page reads from, if not the owner's `spectus-data`
-          SPECTUS_DATA_REPOSITORY: ${{ vars.SPECTUS_DATA_REPOSITORY }}
         run: npm run build
 
       - name: Upload site

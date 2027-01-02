@@ -4,16 +4,8 @@
  */
 
 import Plotly from "plotly.js-dist-min";
-import {
-    data_files,
-    FormatError,
-    latest_records,
-    type Manifest,
-    months_between,
-    ResponseError,
-    RunLoader,
-    select_repositories,
-} from "./data.js";
+import { init_configure } from "./configure.js";
+import { data_files, latest_records, type Manifest, months_between, RunLoader, select_repositories } from "./data.js";
 import {
     escape_html,
     format_average,
@@ -60,14 +52,14 @@ import {
 } from "./tables.js";
 import type { WorkflowRun } from "./data.js";
 import { type Lanes, run_timing, type Span, workflow_timings, type WorkflowTiming } from "./timing.js";
-import { parse_source, source_url } from "./source.js";
+import { describe_failure, is_same_source, not_a_source, parse_source, saved_source, source_url } from "./source.js";
+import { read_item, write_item } from "./storage.js";
 import { link_tabs, open_tab } from "./tabs.js";
 import { read_test_injection } from "./test-injection.js";
 
 declare const __APP_VERSION__: string;
 declare const __GIT_HASH__: string;
 declare const __REPOSITORY__: string;
-declare const __DATA_REPOSITORY__: string;
 
 const DAY_MS = 86400000;
 const PERIODS = ["7", "30", "90", "365"];
@@ -80,7 +72,7 @@ const SPAN_CHOICES: Span[] = ["hour", "day", "week"];
 // ── State ────────────────────────────────────────────────────────────────────
 
 interface State {
-    /** The repository the records come from, as `owner/name`, or whatever else the address says. */
+    /** The repository the records come from, as `owner/name`, or whatever else the address says; empty if none is set. */
     source: string;
     repository: string;
     period: string;
@@ -97,7 +89,8 @@ interface State {
 }
 
 const DEFAULTS: State = {
-    source: parse_source(__DATA_REPOSITORY__) ?? __DATA_REPOSITORY__,
+    // The one saved on the con/figure tab
+    source: saved_source(),
     repository: "all",
     period: "30",
     event: "all",
@@ -132,9 +125,10 @@ const URL_PARAMS: Record<keyof State, string> = {
 const state: State = { ...DEFAULTS };
 /** Null unless the page was opened through a `?test&...` link. */
 const injection = read_test_injection(window.location.search);
-let loader = open_source(state.source);
-/** The source that the loader, and with it the manifest, is for. */
-let loader_source = state.source;
+/** The tab that is open.  Each is opened by going to its address, so it stays the same. */
+let tab = "";
+/** What loads the records of the source, which stays the same, too. */
+let loader: RunLoader | null = null;
 let manifest: Manifest | null = null;
 /** Why there is nothing to show, if something failed to load. */
 let load_error: string | null = null;
@@ -154,6 +148,11 @@ function open_source(source: string): RunLoader {
     return new RunLoader((path) => fetch(`${source_url(source)}/${path}`));
 }
 
+/** Whether there is anything to show: nothing is asked for before a repository has been named. */
+function has_source(): boolean {
+    return state.source !== "" || injection?.sample_data === true;
+}
+
 // ── Theme ────────────────────────────────────────────────────────────────────
 
 const PREFERS_DARK = window.matchMedia ? window.matchMedia("(prefers-color-scheme: dark)") : null;
@@ -165,23 +164,6 @@ function theme(): Theme {
     return is_dark ? DARK_THEME : LIGHT_THEME;
 }
 
-/** The theme saved on an earlier visit, if any.  Reading it throws where the browser blocks site storage. */
-function saved_theme(): string | null {
-    try {
-        return localStorage.getItem("theme");
-    } catch {
-        return null;
-    }
-}
-
-function save_theme(name: string) {
-    try {
-        localStorage.setItem("theme", name);
-    } catch {
-        // The choice then lasts for this visit only
-    }
-}
-
 /**
  * Applies the saved theme, or the browser's preference when none was saved, and follows changes to that preference
  * for as long as the viewer has not chosen a theme themselves.
@@ -189,11 +171,11 @@ function save_theme(name: string) {
  * NOTE: the choice of theme must stay in sync with the inline anti-FOUC script in index.html.
  */
 function init_theme() {
-    const saved = saved_theme();
+    const saved = read_item("theme");
     is_dark = saved === "dark" || saved === "light" ? saved === "dark" : PREFERS_DARK ? PREFERS_DARK.matches : true;
     apply_theme();
     PREFERS_DARK?.addEventListener("change", (event) => {
-        if (theme_was_chosen || saved_theme()) return;
+        if (theme_was_chosen || read_item("theme")) return;
         is_dark = event.matches;
         apply_theme();
         render_plots();
@@ -216,7 +198,7 @@ function apply_theme() {
 function toggle_theme() {
     is_dark = !is_dark;
     theme_was_chosen = true;
-    save_theme(is_dark ? "dark" : "light");
+    write_item("theme", is_dark ? "dark" : "light");
     apply_theme();
     render_plots();
 }
@@ -272,10 +254,13 @@ function sync_controls() {
     if (log_scale) log_scale.checked = state.log_scale;
     ensure_option("repository_selector", state.repository, state.repository);
     ensure_option("event_filter", state.event, state.event);
-    const source = document.getElementById("source") as HTMLInputElement | null;
-    if (source) source.value = state.source;
     const data_link = document.getElementById("data_link") as HTMLAnchorElement | null;
-    if (data_link) data_link.href = `https://github.com/${parse_source(state.source) ?? DEFAULTS.source}`;
+    const repository = parse_source(state.source);
+    if (data_link) {
+        data_link.hidden = repository === null;
+        data_link.href = repository ? `https://github.com/${repository}` : "";
+    }
+    document.querySelector('.page-content[data-tab="actions"]')?.classList.toggle("is-empty", !has_source());
     apply_view_visibility();
 }
 
@@ -289,17 +274,38 @@ function ensure_option(select_id: string, value: string, label: string) {
     select.value = value;
 }
 
-/** Writes the settings to the URL, leaving alone what else it carries, such as `?test`. */
-function push_url() {
-    const params = new URLSearchParams(window.location.search);
-    for (const key of Object.keys(DEFAULTS) as Array<keyof State>) {
-        if (state[key] !== DEFAULTS[key]) params.set(URL_PARAMS[key], String(state[key]));
-        else params.delete(URL_PARAMS[key]);
-    }
+/** An address of the page with other parameters. */
+function address_with(params: URLSearchParams, hash = window.location.hash): string {
     // A bare `?test` stays bare, rather than becoming `?test=`
     const query = params.toString().replace(/=(?=&|$)/g, "");
-    window.history.pushState({}, "", window.location.pathname + (query ? `?${query}` : "") + window.location.hash);
-    link_tabs(window.location.search);
+    return window.location.pathname + (query ? `?${query}` : "") + hash;
+}
+
+/**
+ * The address for the settings, leaving alone what else it carries, such as `?test`.  It always names the source, so that
+ * whoever it is sent to sees the same.
+ */
+function current_address(): string {
+    const params = new URLSearchParams(window.location.search);
+    for (const key of Object.keys(DEFAULTS) as Array<keyof State>) {
+        const is_usual = key === "source" ? !state.source || injection?.sample_data : state[key] === DEFAULTS[key];
+        if (is_usual) params.delete(URL_PARAMS[key]);
+        else params.set(URL_PARAMS[key], String(state[key]));
+    }
+    return address_with(params);
+}
+
+function push_url() {
+    window.history.pushState({}, "", current_address());
+    refresh_tab_links();
+}
+
+/** Has the tabs carry along the source of the address, unless it is the one that is saved, as they go by that anyway. */
+function refresh_tab_links() {
+    const params = new URLSearchParams(window.location.search);
+    const named = parse_source(params.get(URL_PARAMS.source) ?? "");
+    if (named && is_same_source(named, saved_source())) params.delete(URL_PARAMS.source);
+    link_tabs(params.toString().replace(/=(?=&|$)/g, ""));
 }
 
 function apply_view_visibility() {
@@ -363,14 +369,6 @@ function bind_controls() {
 
     const repository = document.getElementById("repository_selector") as HTMLSelectElement | null;
     repository?.addEventListener("change", () => on_change("repository", repository.value, true));
-    const source = document.getElementById("source") as HTMLInputElement | null;
-    source?.addEventListener("change", () => {
-        // What was selected is among the records of the source before
-        state.repository = DEFAULTS.repository;
-        state.event = DEFAULTS.event;
-        on_change("source", parse_param("source", source.value)!, true);
-        sync_controls();
-    });
     const event_filter = document.getElementById("event_filter") as HTMLSelectElement | null;
     event_filter?.addEventListener("change", () => on_change("event", event_filter.value, false));
     const log_scale = document.getElementById("log_scale") as HTMLInputElement | null;
@@ -388,12 +386,11 @@ function bind_controls() {
 
     // Back and forward restore the settings of the entry they land on
     window.addEventListener("popstate", () => {
-        const { source, repository, period } = state;
+        const { repository, period } = state;
         sync_from_url();
-        link_tabs(window.location.search);
-        if (state.source !== source || state.repository !== repository || state.period !== period) {
-            void load_and_render();
-        } else render_all();
+        refresh_tab_links();
+        if (state.repository !== repository || state.period !== period) void load_and_render();
+        else render_all();
     });
 
     let resize_timer: ReturnType<typeof setTimeout> | undefined;
@@ -410,11 +407,11 @@ function window_of(current: Manifest): { start: Date; end: Date } {
     return { start: new Date(end.getTime() - Number(state.period) * DAY_MS), end };
 }
 
-/** Fills the repository selector with what the source has, or with nothing but the choice of all before that is known. */
-function populate_repositories(current: Manifest | null) {
+/** Fills the repository selector with what the source has. */
+function populate_repositories(current: Manifest) {
     const select = document.getElementById("repository_selector") as HTMLSelectElement | null;
     if (!select) return;
-    const repositories = current ? select_repositories(current, "all") : [];
+    const repositories = select_repositories(current, "all");
     const owners = new Map<string, string[]>();
     for (const repository of repositories) {
         const owner = repository.split("/")[0];
@@ -423,8 +420,7 @@ function populate_repositories(current: Manifest | null) {
         else owners.set(owner, [repository]);
     }
     select.innerHTML = "";
-    const count = current ? ` (${format_count(repositories.length)})` : "";
-    select.append(new Option(`All repositories${count}`, "all"));
+    select.append(new Option(`All repositories (${format_count(repositories.length)})`, "all"));
     for (const [owner, owned] of owners) {
         const group = document.createElement("optgroup");
         group.label = owner;
@@ -454,15 +450,9 @@ function set_status(text: string) {
     if (element) element.textContent = text;
 }
 
-/** What to say when the manifest of the source cannot be loaded. */
-function describe_failure(error: unknown): string {
-    if (error instanceof ResponseError && error.status === 404) return `${state.source} has no records for this page.`;
-    if (error instanceof FormatError) return `The records of ${state.source} are in a format this page does not read.`;
-    return `Failed to load the records of ${state.source}.`;
-}
-
 /** Loads the runs of the selected repositories and period, then draws everything; a newer load supersedes it. */
 async function load_and_render(): Promise<void> {
+    if (tab !== "actions") return;
     const generation = ++load_generation;
     const is_superseded = () => generation !== load_generation;
     try {
@@ -473,24 +463,19 @@ async function load_and_render(): Promise<void> {
         manifest = null;
         selection_runs = null;
         missing_data = null;
-        load_error = describe_failure(error);
+        load_error = describe_failure(state.source, error);
         render_all();
     }
 }
 
 async function load(is_superseded: () => boolean): Promise<void> {
-    if (loader_source !== state.source) {
-        loader = open_source(state.source);
-        loader_source = state.source;
-        manifest = null;
-    }
+    if (!has_source()) return;
+    loader ??= open_source(state.source);
     if (!manifest) {
         selection_runs = null;
         missing_data = null;
-        load_error = parse_source(state.source) ? null : `"${state.source}" is not the name of a GitHub repository.`;
-        // What they offer is of the source before
-        populate_repositories(null);
-        populate_events([]);
+        const is_named = injection?.sample_data || parse_source(state.source);
+        load_error = is_named ? null : not_a_source(state.source);
         render_all();
         if (load_error) return;
         const loaded = await loader.manifest();
@@ -574,6 +559,7 @@ function empty_message(): string {
 }
 
 function render_plots() {
+    if (tab !== "actions" || !has_source()) return;
     const runs = visible_runs();
     const current = manifest;
     const message = empty_message();
@@ -834,12 +820,53 @@ function render_all() {
     render_tables();
 }
 
+/** Goes over to the repository that was just saved, from whichever the address named. */
+function use_saved_source(repository: string) {
+    DEFAULTS.source = saved_source();
+    const params = new URLSearchParams(window.location.search);
+    params.delete(URL_PARAMS.source);
+    // Where the browser did not keep it, the address has to
+    if (repository && repository !== DEFAULTS.source) params.set(URL_PARAMS.source, repository);
+    window.history.replaceState({}, "", address_with(params, ""));
+    sync_from_url();
+    refresh_tab_links();
+}
+
+/** Goes by what was saved since, in another tab, or before the browser brought back the page just as it was left. */
+function catch_up_with_source() {
+    if (saved_source() === DEFAULTS.source) return;
+    DEFAULTS.source = saved_source();
+    const before = state.source;
+    sync_from_url();
+    if (tab !== "actions") refresh_tab_links();
+    if (tab !== "actions" || state.source === before) return;
+    loader = null;
+    manifest = null;
+    start_actions();
+}
+
+/** Loads what the actions tab shows, once its address says what that is. */
+function start_actions(): Promise<void> {
+    window.history.replaceState(window.history.state, "", current_address());
+    refresh_tab_links();
+    return load_and_render();
+}
+
 // ── Start-up ─────────────────────────────────────────────────────────────────
 
 function link_repository() {
     const repository = __REPOSITORY__;
     const source = document.getElementById("source_link") as HTMLAnchorElement | null;
     if (source) source.href = `https://github.com/${repository}`;
+}
+
+/** Keeps note of how tall the header is, which takes one row or more, for sections to be scrolled to below it. */
+function follow_header_height() {
+    const header = document.querySelector<HTMLElement>(".site-header");
+    if (!header || typeof ResizeObserver === "undefined") return;
+    new ResizeObserver(() => {
+        document.documentElement.style.setProperty("--header-height", `${header.offsetHeight}px`);
+    }).observe(header);
 }
 
 /**
@@ -864,11 +891,17 @@ document.addEventListener("DOMContentLoaded", () => {
     link_repository();
     const version = document.getElementById("site_version");
     if (version) version.textContent = `v${__APP_VERSION__}+${__GIT_HASH__}`;
-    open_tab(window.location.search);
+    tab = open_tab(window.location.search);
     sync_from_url();
     // At once, rather than when the last image and font have loaded, since the page can be used before that
     document.getElementById("theme_toggle_btn")?.addEventListener("click", toggle_theme);
     bind_controls();
+    follow_header_height();
+    if (tab === "figure") {
+        refresh_tab_links();
+        const named = new URLSearchParams(window.location.search).get(URL_PARAMS.source) ?? "";
+        init_configure({ linked: parse_source(named) ?? named, open_source, on_save: use_saved_source });
+    }
     window.requestAnimationFrame(() => document.documentElement.classList.remove("preload"));
 
     document.querySelectorAll<HTMLAnchorElement>(".section-anchor").forEach((anchor) => {
@@ -882,5 +915,13 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 window.addEventListener("load", () => {
-    follow_hash_when_loaded(load_and_render());
+    if (tab === "actions") follow_hash_when_loaded(start_actions());
+});
+
+window.addEventListener("pageshow", (event) => {
+    if (event.persisted) catch_up_with_source();
+});
+// The actions tab goes on with what it shows, which its address names
+window.addEventListener("storage", () => {
+    if (tab === "figure") catch_up_with_source();
 });

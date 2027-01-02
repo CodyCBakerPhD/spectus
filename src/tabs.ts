@@ -22,8 +22,8 @@ export function link_tabs(search: string): void {
     }
 }
 
-/** Opens the tab the address names, or the first one, and marks its link. */
-export function open_tab(search: string): void {
+/** Opens the tab the address names, or the first one, marks its link, and returns its name. */
+export function open_tab(search: string): string {
     const parameters = new URLSearchParams(search);
     const links = tab_links();
     const names = links.map((link) => link.dataset.tab!);
@@ -43,4 +43,5 @@ export function open_tab(search: string): void {
         panel.hidden = panel.dataset.tab !== current;
     });
     document.title = `con/spectus · ${open.textContent!.trim()}`;
+    return current;
 }

@@ -48,11 +48,11 @@
             <a class="site-tab" role="link" aria-disabled="true" title="Not available yet">coverage</a>
             <a class="site-tab" role="link" aria-disabled="true" title="Not available yet">notifications</a>
             <a class="site-tab" role="link" aria-disabled="true" title="Not available yet"><span class="owner-prefix">con/</span>sistent</a>
-            <a class="site-tab" role="link" aria-disabled="true" title="Not available yet"><span class="owner-prefix">con/</span>figure</a>
+            <a href="?tab=figure" class="site-tab" data-tab="figure"><span class="owner-prefix">con/</span>figure</a>
         </nav>
         <div class="site-header-spacer"></div>
         <button id="theme_toggle_btn" class="theme-toggle-btn" aria-label="Switch to light mode" title="Switch to light mode"></button>
-        <a id="data_link" href="https://github.com/CodyCBakerPhD/spectus-data" class="site-github-link site-data-link" target="_blank" rel="noopener" aria-label="Source data on GitHub" title="Source data on GitHub">
+        <a id="data_link" hidden class="site-github-link site-data-link" target="_blank" rel="noopener" aria-label="Source data on GitHub" title="Source data on GitHub">
             <svg viewBox="0 0 20 20" aria-hidden="true">
                 <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
                 <circle cx="14.6" cy="14.6" r="5.4" fill="var(--color-header)"/>
@@ -68,6 +68,7 @@
         </a>
     </header>
     <div class="page-content" data-tab="actions">
+    <p class="no-source">No data repository is set. <a href="?tab=figure">Choose one</a></p>
     <div class="ControllerContainer">
         <div class="SubControllerContainer">
             <label for="repository_selector">Repository:</label>
@@ -108,11 +109,6 @@
                     <label for="log_scale">Log scale</label>
                     <span class="info-icon" data-tooltip="Applies to the durations plot" tabindex="0" role="img" aria-label="Log scale: Applies to the durations plot">i</span>
                     <input type="checkbox" id="log_scale" />
-                </div>
-                <div class="SubControllerContainer">
-                    <label for="source">Source</label>
-                    <span class="info-icon" data-tooltip="The GitHub repository that holds the records, or its owner" tabindex="0" role="img" aria-label="Source: The GitHub repository that holds the records, or its owner">i</span>
-                    <input type="text" id="source" spellcheck="false" autocomplete="off" />
                 </div>
             </div>
         </div>
@@ -246,6 +242,49 @@ averaged over those hours, days, or weeks.">i</span>
     <div class="view-section">
         <div id="timing_plot" class="plot"></div>
         <div id="timing_table" class="plot-table" style="display:none;"></div>
+    </div>
+    </div>
+    <div class="page-content" data-tab="figure" hidden>
+    <div class="settings-page">
+        <h1>Settings</h1>
+        <section class="settings-card" aria-labelledby="source_title">
+            <h2 id="source_title">Data repository</h2>
+            <div class="settings-field">
+                <label for="source">Repository</label>
+                <div class="settings-suggesting">
+                    <input type="text" id="source" spellcheck="false" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="source_suggestions" aria-describedby="source_help" />
+                    <ul id="source_suggestions" class="suggestions" role="listbox" aria-label="Data repositories" hidden></ul>
+                </div>
+                <p id="source_help" class="settings-help">The GitHub repository that holds your records, or its owner. <a id="new_source_link" target="_blank" rel="noopener">Create one</a></p>
+                <p id="source_status" class="settings-status" role="status"></p>
+                <p id="source_notice" class="settings-status"></p>
+            </div>
+        </section>
+        <section class="settings-card" aria-labelledby="token_title">
+            <h2 id="token_title">GitHub</h2>
+            <div class="settings-field">
+                <label for="token">Access token</label>
+                <div class="settings-secret">
+                    <input type="password" id="token" spellcheck="false" autocomplete="off" aria-describedby="token_help" />
+                    <button type="button" id="token_reveal_btn" class="reveal-btn" aria-label="Show token" title="Show token">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="reveal-strike" d="M4 20 20 4"/></svg>
+                    </button>
+                </div>
+                <p id="token_status" class="settings-status" role="status"></p>
+            </div>
+            <h3>How to create one</h3>
+            <ol>
+                <li><a id="new_token_link" target="_blank" rel="noopener">Create a token</a> at GitHub, where its name, owner, expiration, and permission are filled in.</li>
+                <li>Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong>, and then only <strong id="token_repository"></strong>.</li>
+                <li>Under <strong>Permissions</strong>, check that there is <strong>Contents: Read and write</strong>, and nothing else but the <strong>Metadata: Read-only</strong> that GitHub adds.</li>
+                <li>Generate the token, and paste it above.</li>
+            </ol>
+            <p id="token_help" class="settings-note">Your token is saved only in this browser, and is never sent anywhere but to GitHub.</p>
+        </section>
+        <section class="settings-card" aria-labelledby="hosts_title">
+            <h2 id="hosts_title">Other hosts</h2>
+            <ul id="other_hosts" class="settings-hosts"></ul>
+        </section>
     </div>
     </div>
     <footer class="site-footer">

@@ -9,5 +9,5 @@ See [Dashboard](docs/dashboard/README.md).
 This repository is only the web page.
 What it shows is recorded in a repository such as [spectus-data](https://github.com/CodyCBakerPhD/spectus-data), which is configured with the organizations and repositories to scan, has [spectus-scan](https://github.com/CodyCBakerPhD/spectus-scan) scan them every hour, and keeps the records.
 
-Anyone can make one of their own from [spectus-template](https://github.com/CodyCBakerPhD/spectus-template) and look at it on the same page: `?source=dandi` shows the records of `dandi/spectus-data`, and `?source=owner/repository` those of a repository by any other name.
-The source can also be changed in the page's settings.
+Anyone can make one of their own from [spectus-template](https://github.com/CodyCBakerPhD/spectus-template) and look at it on the same page: the **con/figure** tab is where to say which it is, and the browser remembers.
+A link with `?source=owner/repository` shows another.

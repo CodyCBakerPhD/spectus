@@ -3,13 +3,13 @@ import { parse_source, source_url } from "../../src/source.js";
 
 describe("parse_source", () => {
     it.each([
-        ["dandi", "dandi/spectus-data"],
+        ["dandi", "dandi/conspectus-data"],
         ["dandi/records", "dandi/records"],
         [" dandi/.github ", "dandi/.github"],
         ["https://github.com/dandi/records/", "dandi/records"],
         ["https://github.com/dandi/records.git", "dandi/records"],
-        ["https://github.com/dandi", "dandi/spectus-data"],
-        ["dandi/", "dandi/spectus-data"],
+        ["https://github.com/dandi", "dandi/conspectus-data"],
+        ["dandi/", "dandi/conspectus-data"],
     ])("takes %j for %s", (text, repository) => {
         expect(parse_source(text)).toBe(repository);
     });
@@ -24,8 +24,8 @@ describe("parse_source", () => {
 
 describe("source_url", () => {
     it("is on GitHub, whatever the repository", () => {
-        expect(source_url("dandi/spectus-data")).toBe(
-            "https://raw.githubusercontent.com/dandi/spectus-data/refs/heads/viewer"
+        expect(source_url("dandi/conspectus-data")).toBe(
+            "https://raw.githubusercontent.com/dandi/conspectus-data/refs/heads/viewer"
         );
     });
 });

@@ -15,6 +15,10 @@
     /* Tooltips sit on --color-header, which is dark under both themes, so their
        text stays light in both and is not part of the light-theme overrides. */
     --color-tooltip-text: #e0e0e0;
+    /* Links within text, and what is wrong or right, each legible on what it stands on */
+    --color-link: #79c7d4;
+    --color-problem: #ff8a8a;
+    --color-good: #6fcf8e;
     /* ─────────────────────────────────────────────────────────────────────── */
     --font-main: 'Source Sans 3', -apple-system, sans-serif;
     --radius: 6px;
@@ -34,6 +38,9 @@
     --color-accent-subtle: rgba(var(--color-accent-rgb), 0.1);
     --color-scrollbar-thumb: rgba(var(--color-accent-rgb), 0.45);
     --color-scrollbar-thumb-hover: rgba(var(--color-accent-rgb), 0.75);
+    --color-link: #2b6f7b;
+    --color-problem: #c62f2f;
+    --color-good: #1f7a3d;
 }
 
 *, *::before, *::after {
@@ -64,6 +71,10 @@ body {
     margin: 0;
     padding: 0;
     -webkit-font-smoothing: antialiased;
+    /* The footer stays at the bottom where the page is shorter than the window */
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
 }
 
 /* ── Site header ── */
@@ -221,6 +232,283 @@ body {
 }
 
 /* ── Page content ── */
+.action-btn {
+    padding: 5px 14px;
+    font-size: 0.9rem;
+    text-decoration: none;
+    color: var(--color-text);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+}
+
+.action-btn:hover,
+.action-btn:focus-visible {
+    border-color: var(--color-accent);
+}
+
+.site-github-link[hidden] {
+    display: none;
+}
+
+.settings-page {
+    display: grid;
+    gap: 24px;
+    max-width: 720px;
+    margin: 24px auto;
+}
+
+.settings-page h1 {
+    margin: 0;
+    font-size: 1.7rem;
+    font-weight: 400;
+    text-align: left;
+}
+
+.settings-card {
+    display: grid;
+    gap: 16px;
+    /* Long names wrap rather than widen it */
+    min-width: 0;
+    padding: 24px;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+}
+
+.settings-card h2,
+.settings-card h3 {
+    margin: 0;
+    font-size: 1.15rem;
+    font-weight: 600;
+}
+
+.settings-card h3 {
+    margin-bottom: -8px;
+    font-size: 0.95rem;
+}
+
+.settings-card a:not(.action-btn) {
+    color: var(--color-link);
+}
+
+.settings-card ol {
+    margin: 0;
+    padding-left: 22px;
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+
+.settings-card li + li {
+    margin-top: 6px;
+}
+
+.settings-card strong {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.settings-field {
+    display: grid;
+    /* No wider than the card, however long what is in it */
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+    min-width: 0;
+}
+
+.settings-field label {
+    color: var(--color-text);
+}
+
+.settings-field input[type] {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 7px 10px;
+    font-size: 0.95rem;
+}
+
+.settings-field input::placeholder {
+    color: var(--color-text-secondary);
+    opacity: 1;
+}
+
+.settings-field input:focus-visible {
+    outline: 2px solid var(--color-link);
+    outline-offset: 1px;
+}
+
+.settings-secret {
+    position: relative;
+}
+
+.settings-secret input[type] {
+    padding-right: 42px;
+}
+
+.reveal-btn {
+    position: absolute;
+    inset: 0 4px 0 auto;
+    display: grid;
+    place-items: center;
+    width: 34px;
+    padding: 0;
+    color: var(--color-text-secondary);
+    background: none;
+    border: none;
+    cursor: pointer;
+}
+
+.reveal-btn:hover,
+.reveal-btn:focus-visible {
+    color: var(--color-text);
+}
+
+.reveal-btn svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+}
+
+.reveal-btn:not(.is-shown) .reveal-strike {
+    display: none;
+}
+
+.settings-help,
+.settings-status {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.settings-status {
+    font-size: 0.95rem;
+    color: var(--color-text);
+}
+
+.settings-status.is-problem {
+    color: var(--color-problem);
+}
+
+.settings-status.is-good {
+    font-weight: 600;
+    color: var(--color-good);
+}
+
+/* To look at only: the text says it all */
+.settings-status.is-good::before {
+    content: "✓ " / "";
+}
+
+.settings-note {
+    margin: 0;
+    font-size: 0.95rem;
+}
+
+/* Its place is kept, or what is clicked after leaving a field would move from under the pointer */
+.settings-status {
+    min-height: 1.5em;
+    line-height: 1.5;
+}
+
+#source_notice:empty {
+    display: none;
+}
+
+.settings-suggesting {
+    position: relative;
+}
+
+.suggestions {
+    position: absolute;
+    z-index: 20;
+    top: calc(100% + 6px);
+    left: 0;
+    right: 0;
+    max-height: min(480px, 60vh);
+    overflow-y: auto;
+    margin: 0;
+    padding: 6px;
+    list-style: none;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 10px;
+    box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+.settings-card .suggestions li {
+    margin: 0;
+}
+
+.suggestions-label {
+    padding: 6px 10px 4px;
+    font-size: 0.7rem;
+    font-weight: 600;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-text-secondary);
+}
+
+.suggestion {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 2px 16px;
+    padding: 7px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+}
+
+.suggestion[aria-selected="true"] {
+    background: rgba(var(--color-accent-rgb), 0.2);
+}
+
+.suggestion-value {
+    min-width: 0;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.suggestion-hint {
+    font-size: 0.85rem;
+    color: var(--color-text-secondary);
+}
+
+.settings-hosts {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.settings-hosts li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+/* Before a data repository is set, there is nothing on the tab but where to do so */
+.page-content.is-empty > :not(.no-source),
+.page-content:not(.is-empty) > .no-source {
+    display: none;
+}
+
+.no-source {
+    margin: 80px auto;
+    text-align: center;
+    color: var(--color-text-secondary);
+}
+
+.no-source a {
+    color: var(--color-link);
+}
+
+.page-content:not([hidden]) {
+    flex: 1 0 auto;
+}
+
 .page-content {
     padding: 0 20px;
     /* A tooltip is laid out even while it is not shown, and may reach past the edge of a narrow screen. */
@@ -416,7 +704,8 @@ input[type="checkbox"] {
     height: 15px;
 }
 
-input[type="text"] {
+input[type="text"],
+input[type="password"] {
     font-family: var(--font-main);
     font-size: 0.85em;
     padding: 4px 6px;
@@ -430,7 +719,9 @@ input[type="text"] {
 }
 
 input[type="text"]:hover,
-input[type="text"]:focus {
+input[type="text"]:focus,
+input[type="password"]:hover,
+input[type="password"]:focus {
     border-color: var(--color-accent);
 }
 
@@ -464,8 +755,8 @@ input[type="text"]:focus {
     margin: 16px auto 0;
     width: fit-content;
     max-width: 100%;
-    /* 48 px sticky header + 12 px breathing room */
-    scroll-margin-top: 60px;
+    /* Below the sticky header, whose height main.ts measures, with some room to breathe */
+    scroll-margin-top: calc(var(--header-height, 48px) + 12px);
 }
 
 /* ── Per-plot anchor link ──
@@ -1027,7 +1318,7 @@ input[type="text"]:focus {
         flex-wrap: wrap;
         height: auto;
         padding: 8px 10px;
-        row-gap: 8px;
+        gap: 8px;
     }
 
     .site-tabs {
@@ -1038,10 +1329,6 @@ input[type="text"]:focus {
     .site-tab {
         flex: 1;
         text-align: center;
-    }
-
-    .PlotViewControls {
-        scroll-margin-top: 92px;
     }
 
     /* Reclaim the page gutters for the controls, which are the widest thing
@@ -1056,6 +1343,10 @@ input[type="text"]:focus {
         padding-top: 10px;
         padding-bottom: 10px;
         padding-left: 12px;
+    }
+
+    .settings-card {
+        padding: 16px;
     }
 }
 

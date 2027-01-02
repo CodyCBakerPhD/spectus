@@ -5,7 +5,7 @@ Its layout and test setup follow [dandi/usage-page](https://github.com/dandi/usa
 
 The page is divided into tabs, in the style of [dandi-compute-page](https://github.com/dandi-compute/dandi-compute-page), opened with `?tab=`.
 A tab is a link in the header and the element with the same `data-tab` below it, both in `src/index.html`.
-Only `actions` is built so far; the others are shown disabled.
+Only `actions` and `con/figure` are built so far; the others are shown disabled.
 
 ## The `actions` tab
 
@@ -33,15 +33,43 @@ The table lists each workflow's schedules as of its newest run.
 A run is triggered late by the time from when it was due to when GitHub created it, and waits from then until its first job starts.
 "Org jobs alongside" is how many jobs of other runs of the same organization are in progress during one of the workflow's own, on average, whichever repositories and events are selected.
 
+## The `con/figure` tab
+
+It holds the settings, in the style of those of [Neurosift](https://github.com/flatironinstitute/neurosift) v3.
+The browser keeps each as it is entered, and forgets it once the field is emptied.
+
+- **Data repository** is where the records come from, as described [below](#data).
+  The field suggests what is found to hold records: what is typed, and, with a token, its owner's public repositories with "spectus" in their name.
+- **GitHub** takes a personal access token, which the page sends to GitHub alone.
+  So far, it is only used to show whose it is and to find their data repository, which needs no permission.
+  It is meant for what the page is to do on behalf of its user, first of all to change what their data repository scans.
+- **Other hosts** lists those that are yet to be supported, such as GitLab, each with a link to ask for it in an issue of [con/spectus](https://github.com/con/spectus/issues).
+  One that is to be supported gets a card like that of GitHub.
+
+The tab says how to make a token that can do that and nothing else, and links to where GitHub has most of it filled in:
+
+- a fine-grained token that expires after 90 days;
+- for the data repository only, which has to be chosen by hand;
+- with **Contents: Read and write**, since the configuration is a file in it.
+
+If an organization owns the repository, its owners may have to approve the token before it works there.
+
+Every page on the same origin can read the token, such as all other GitHub Pages of the same owner.
+That is why pull requests from forks and from Dependabot get no preview, which would be one of them.
+
 ## Data
 
 The page reads its records from the `viewer` branch of a GitHub repository, straight from GitHub, so it shows new ones without being rebuilt (GitHub may serve a file for some five minutes after it has changed).
-Which repository is the `?source=` parameter, or **Source** in the page's settings: its `owner/name`, its address, or only its owner if it is called `spectus-data`.
-Without one, it is the `spectus-data` of the owner of the repository the page was built in, or what its repository variable `SPECTUS_DATA_REPOSITORY` said when it was built.
+Which repository is up to whoever looks at the page, who says so on the [`con/figure` tab](#the-configure-tab): its `owner/name`, its address, or only its owner if it is called `conspectus-data`.
+The browser remembers it from then on.
+Before that, the page asks for nothing and shows nothing.
+The address of the actions tab always names the repository, so that whoever it is sent to sees the same.
+That tab also leads to where GitHub makes one from the template.
+A link with `?source=` shows another repository without changing what is remembered.
 
 [spectus-template](https://github.com/CodyCBakerPhD/spectus-template) is what such a repository is made from, and describes how it is set up.
 [spectus-scan](https://github.com/CodyCBakerPhD/spectus-scan) writes its files and holds their schemas.
-It has to be public, since the page reads it without signing in.
+It has to be public, since the page reads it without a token.
 
 The source can be anyone's, so the page reads only records in which every field is what it should be (`src/validation.ts`), and a content security policy keeps it from running any script but its own.
 
