@@ -14,6 +14,8 @@ try {
 
 // The repository this is built in, which the page links to
 const REPOSITORY = process.env.GITHUB_REPOSITORY ?? "CodyCBakerPhD/spectus";
+// Where the worker in `sign-in/` runs, as https://...workers.dev; without it, signing in takes a token
+const SIGN_IN_URL = process.env.SPECTUS_SIGN_IN_URL ? new URL(process.env.SPECTUS_SIGN_IN_URL).origin : "";
 
 /** Has GitHub Pages serve the files as they are, rather than leave out those Jekyll would. */
 const no_jekyll = {
@@ -45,7 +47,7 @@ const content_security_policy = {
                 "font-src https://fonts.gstatic.com",
                 // `data:` and `blob:` for downloading a plot as an image
                 "img-src 'self' data: blob: https://avatars.githubusercontent.com",
-                "connect-src https://raw.githubusercontent.com https://api.github.com",
+                `connect-src https://raw.githubusercontent.com https://api.github.com ${SIGN_IN_URL}`.trim(),
                 "base-uri 'none'",
                 "form-action 'none'",
             ].join("; ");
@@ -75,5 +77,6 @@ export default defineConfig({
         __APP_VERSION__: JSON.stringify(version),
         __GIT_HASH__: JSON.stringify(gitHash),
         __REPOSITORY__: JSON.stringify(REPOSITORY),
+        __SIGN_IN_URL__: JSON.stringify(SIGN_IN_URL),
     },
 });

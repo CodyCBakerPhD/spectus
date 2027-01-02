@@ -263,22 +263,28 @@ averaged over those hours, days, or weeks.">i</span>
     <dialog id="account_dialog" class="account-dialog" aria-labelledby="account_title">
         <button type="button" id="account_close_btn" class="account-close-btn" aria-label="Close" title="Close">×</button>
         <h2 id="account_title">Sign in to GitHub</h2>
-        <form id="sign_in_form">
-            <div class="SubControllerContainer">
-                <label for="token">Token:</label>
-                <span class="info-icon info-icon-wide" data-tooltip="A personal access token, which is sent to GitHub alone.
-It needs no scope to say who you are." tabindex="0" role="img" aria-label="Token: A personal access token, which is sent to GitHub alone. It needs no scope to say who you are.">i</span>
-                <input type="password" id="token" spellcheck="false" autocomplete="off" required autofocus />
-                <a href="https://github.com/settings/tokens/new?description=con%2Fspectus" target="_blank" rel="noopener">Create one</a>
-            </div>
+        <div id="sign_in">
+            <button type="button" id="github_btn" class="action-btn" hidden>Sign in with GitHub</button>
             <div class="SubControllerContainer">
                 <input type="checkbox" id="stay_signed_in" />
                 <label for="stay_signed_in">Stay signed in</label>
                 <span class="info-icon" data-tooltip="Otherwise only this tab is, also when it is reopened" tabindex="0" role="img" aria-label="Stay signed in: Otherwise only this tab is, also when it is reopened">i</span>
             </div>
             <p id="sign_in_problem" class="account-problem" role="alert"></p>
-            <button type="submit" id="sign_in_btn" class="action-btn">Sign in</button>
-        </form>
+            <details id="token_details">
+                <summary>Use a token instead</summary>
+                <form id="sign_in_form">
+                    <div class="SubControllerContainer">
+                        <label for="token">Token:</label>
+                        <span class="info-icon info-icon-wide" data-tooltip="A personal access token, which is sent to GitHub alone.
+It needs no scope to say who you are." tabindex="0" role="img" aria-label="Token: A personal access token, which is sent to GitHub alone. It needs no scope to say who you are.">i</span>
+                        <input type="password" id="token" spellcheck="false" autocomplete="off" required />
+                        <a href="https://github.com/settings/tokens/new?description=con%2Fspectus" target="_blank" rel="noopener">Create one</a>
+                    </div>
+                    <button type="submit" id="sign_in_btn" class="action-btn">Sign in</button>
+                </form>
+            </details>
+        </div>
         <div id="signed_in" hidden>
             <a id="account_link" target="_blank" rel="noopener"></a>
             <p id="session_note" class="account-note" role="status"></p>

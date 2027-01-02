@@ -12,6 +12,6 @@
         "types": ["node"],
         "typeRoots": ["../node_modules/@types"]
     },
-    "include": ["../src/**/*.ts", "../tests/**/*.ts", "../configs/**/*.ts", "../stories/**/*.ts"],
+    "include": ["../src/**/*.ts", "../tests/**/*.ts", "../configs/**/*.ts", "../sign-in/**/*.ts", "../stories/**/*.ts"],
     "exclude": ["../node_modules", "../dist"]
 }

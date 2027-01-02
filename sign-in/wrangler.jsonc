@@ -1,0 +1,10 @@
+// Deployed by .github/workflows/sign-in.yml, which adds the variables and the secret that worker.ts names
+{
+    "name": "con-spectus-sign-in",
+    "main": "worker.ts",
+    "compatibility_date": "2026-12-01",
+    "workers_dev": true,
+    "preview_urls": false,
+    // Its requests carry codes and tokens
+    "observability": { "enabled": false },
+}

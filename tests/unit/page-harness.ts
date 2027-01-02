@@ -155,6 +155,8 @@ export interface PageOptions {
     source?: string | null;
     /** What the browser kept of an earlier visit, by key. */
     kept?: { session?: Record<string, string>; local?: Record<string, string> };
+    /** Where the worker for signing in with GitHub is; nowhere by default. */
+    sign_in_url?: string;
     /** The browser's own preference, offered through matchMedia; absent by default, as in jsdom. */
     prefers_dark?: boolean;
     /** Runs once the page has started and before its data has loaded. */
@@ -230,7 +232,6 @@ export function install_environment(): void {
     } as any;
     HTMLDialogElement.prototype.showModal = function () {
         this.open = true;
-        this.querySelector<HTMLElement>("[autofocus]")?.focus();
     };
     HTMLDialogElement.prototype.close = function () {
         this.open = false;
@@ -244,6 +245,7 @@ export function install_environment(): void {
         __APP_VERSION__: "1.2.3",
         __GIT_HASH__: "abcdef12",
         __REPOSITORY__: "con/spectus",
+        __SIGN_IN_URL__: "",
     });
 }
 
@@ -264,12 +266,17 @@ export function before_each(): void {
     track_listeners(window);
 }
 
-/** Drains the page's pending work and removes what the test left behind. */
-export async function after_each(): Promise<void> {
-    await settle();
+/** Has the page that was opened last hear of nothing any more. */
+function leave_page(): void {
     tracked
         .splice(0)
         .forEach(([target, type, listener, options]) => target.removeEventListener(type, listener, options));
+}
+
+/** Drains the page's pending work and removes what the test left behind. */
+export async function after_each(): Promise<void> {
+    await settle();
+    leave_page();
     patched.splice(0).forEach((restore) => restore());
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
@@ -286,9 +293,11 @@ export async function load_page({
     theme,
     source = SOURCE,
     kept,
+    sign_in_url = "",
     prefers_dark,
     before_load,
 }: PageOptions = {}): Promise<void> {
+    leave_page();
     window.history.replaceState({}, "", url);
     localStorage.clear();
     sessionStorage.clear();
@@ -296,6 +305,7 @@ export async function load_page({
     if (source !== null) localStorage.setItem(SOURCE_KEY, source);
     for (const [key, value] of Object.entries(kept?.session ?? {})) sessionStorage.setItem(key, value);
     for (const [key, value] of Object.entries(kept?.local ?? {})) localStorage.setItem(key, value);
+    Object.assign(globalThis, { __SIGN_IN_URL__: sign_in_url });
     if (prefers_dark !== undefined) install_media_query(prefers_dark);
     document.documentElement.classList.add("preload");
     document.documentElement.removeAttribute("data-theme");

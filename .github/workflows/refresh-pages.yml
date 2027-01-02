@@ -34,6 +34,9 @@ jobs:
         run: npm ci
 
       - name: Build site
+        env:
+          # A repository variable; see docs/dashboard/sign-in.md
+          SPECTUS_SIGN_IN_URL: ${{ vars.SPECTUS_SIGN_IN_URL }}
         run: npm run build
 
       # Leaves `pr-preview/` alone, which holds the open pull requests'

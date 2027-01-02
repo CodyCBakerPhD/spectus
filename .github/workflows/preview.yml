@@ -40,6 +40,9 @@ jobs:
 
       - name: Build site
         if: github.event.action != 'closed'
+        env:
+          # A repository variable; see docs/dashboard/sign-in.md
+          SPECTUS_SIGN_IN_URL: ${{ vars.SPECTUS_SIGN_IN_URL }}
         run: npm run build
 
       - name: Upload site

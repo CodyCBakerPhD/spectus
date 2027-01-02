@@ -8,6 +8,7 @@
  * seen are not deployed next to this one.
  */
 
+import { type Returned, revoke, trade } from "./github-sign-in.js";
 import { type Kept, read_item, write_item } from "./storage.js";
 
 const API_URL = "https://api.github.com";
@@ -23,6 +24,8 @@ export interface User {
 interface Session {
     token: string;
     user: User;
+    /** For a token that the page was given by signing in with GitHub: when it expires, and that it can be revoked. */
+    expires_at?: number | null;
 }
 
 /** Why somebody could not be signed in, in words for them. */
@@ -63,9 +66,13 @@ function read_user(value: unknown): User | null {
 
 function read_session(kept: Kept): Session | null {
     try {
-        const { token, user: whoever } = JSON.parse(read_item(kept, KEY) ?? "{}") as Record<string, unknown>;
-        const user = read_user(whoever);
-        return user && typeof token === "string" && TOKEN.test(token) ? { token, user } : null;
+        const found = JSON.parse(read_item(kept, KEY) ?? "{}") as Record<string, unknown>;
+        const { token, expires_at } = found;
+        const user = read_user(found.user);
+        if (!user || typeof token !== "string" || !TOKEN.test(token)) return null;
+        if (expires_at === undefined) return { token, user };
+        if (typeof expires_at !== "number") return { token, user, expires_at: null };
+        return expires_at > Date.now() ? { token, user, expires_at } : null;
     } catch {
         return null;
     }
@@ -108,17 +115,29 @@ export async function sign_in(text: string, kept: Kept, signal: AbortSignal): Pr
     if (is_framed()) throw new SignInError("Open the page itself to sign in.");
     const token = text.trim();
     if (!TOKEN.test(token)) throw new SignInError("This is not a token.");
-    const next = { token, user: await identify(token, signal) };
-    if (signal.aborted) return;
+    const user = await identify(token, signal);
+    if (!signal.aborted) take_up({ token, user }, kept);
+}
+
+function take_up(next: Session, kept: Kept): void {
     write_item(kept, KEY, JSON.stringify(next));
     // Or this tab would go on with the one before
     if (kept === "local") write_item("session", KEY, null);
     set_session(next);
 }
 
+/** Signs in whoever is back from GitHub. */
+export async function sign_in_with_github(returned: Returned): Promise<void> {
+    if (is_framed()) throw new SignInError("Open the page itself to sign in.");
+    const grant = await trade(returned);
+    if (!grant) throw new SignInError("Signing in with GitHub did not work. Please try again.");
+    take_up({ ...grant, user: await identify(grant.token) }, returned.kept);
+}
+
 /** Forgets every token of whoever is signed in, here and in the other tabs. */
 export function sign_out(): void {
     const user = session?.user;
+    if (session?.expires_at !== undefined) revoke(session.token);
     write_item("session", KEY, null);
     write_item("local", KEY, null);
     set_session(null);
@@ -136,8 +155,8 @@ async function restore(): Promise<void> {
         try {
             const user = await identify(found.token);
             if (user.login !== found.user.login && is_current()) {
-                write_item(kept, KEY, JSON.stringify({ token: found.token, user }));
-                set_session({ token: found.token, user });
+                write_item(kept, KEY, JSON.stringify({ ...found, user }));
+                set_session({ ...found, user });
             }
             return;
         } catch (error) {
@@ -151,6 +170,12 @@ async function restore(): Promise<void> {
 /** Takes up the sign-in there is, and follows it from then on. */
 export async function init_session(): Promise<void> {
     if (is_framed()) return;
+    follow_session();
+    await restore();
+}
+
+/** Follows what becomes of the sign-in elsewhere. */
+export function follow_session(): void {
     window.addEventListener("storage", (event) => {
         if (event.key === KEY || event.key === null) catch_up();
     });
@@ -162,5 +187,4 @@ export async function init_session(): Promise<void> {
         if (read_session("session")?.user.id === data) write_item("session", KEY, null);
         catch_up();
     });
-    await restore();
 }

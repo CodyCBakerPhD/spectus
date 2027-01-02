@@ -1,0 +1,85 @@
+name: Deploy sign-in
+
+# Deploys the worker in `sign-in/` to Cloudflare, which the page needs for
+# signing in with GitHub; see docs/dashboard/sign-in.md. Without the secrets,
+# there is nothing to do.
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - sign-in/**
+      - .github/workflows/sign-in.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy to Cloudflare
+    runs-on: ubuntu-latest
+    steps:
+      - name: Look for what is to be set up
+        id: setup
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          SPECTUS_APP_CLIENT_ID: ${{ vars.SPECTUS_APP_CLIENT_ID }}
+          SPECTUS_APP_CLIENT_SECRET: ${{ secrets.SPECTUS_APP_CLIENT_SECRET }}
+        run: |
+          missing=()
+          for name in CLOUDFLARE_ACCOUNT_ID CLOUDFLARE_API_TOKEN SPECTUS_APP_CLIENT_ID SPECTUS_APP_CLIENT_SECRET; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if [[ ${#missing[@]} -eq 4 ]]; then
+            echo "::notice::Nothing is set up for signing in with GitHub; skipping the deploy."
+          elif [[ ${#missing[@]} -gt 0 ]]; then
+            echo "::error::Still to be set up, as docs/dashboard/sign-in.md describes: ${missing[*]}"
+            exit 1
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+          echo "origin=https://${GITHUB_REPOSITORY_OWNER,,}.github.io" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout
+        if: steps.setup.outputs.ready == 'true'
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Deploy
+        id: deploy
+        if: steps.setup.outputs.ready == 'true'
+        uses: cloudflare/wrangler-action@v4
+        env:
+          CLIENT_ID: ${{ vars.SPECTUS_APP_CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.SPECTUS_APP_CLIENT_SECRET }}
+          PAGE_ORIGINS: ${{ steps.setup.outputs.origin }}
+        with:
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          workingDirectory: sign-in
+          packageManager: npm
+          vars: |
+            CLIENT_ID
+            PAGE_ORIGINS
+          secrets: |
+            CLIENT_SECRET
+
+      - name: Say what the page has to know
+        if: steps.setup.outputs.ready == 'true'
+        env:
+          DEPLOYED: ${{ steps.deploy.outputs.deployment-url }}
+          KNOWN: ${{ vars.SPECTUS_SIGN_IN_URL }}
+        run: |
+          echo "Deployed to $DEPLOYED" >> "$GITHUB_STEP_SUMMARY"
+          if [[ "${KNOWN%/}" != "${DEPLOYED%/}" ]]; then
+            echo "Set the repository variable \`SPECTUS_SIGN_IN_URL\` to that, then run **Refresh pages**." >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::Set the repository variable SPECTUS_SIGN_IN_URL to $DEPLOYED, then run Refresh pages."
+          fi

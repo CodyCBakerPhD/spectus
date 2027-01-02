@@ -13,7 +13,7 @@ export default defineConfig({
         coverage: {
             provider: "v8",
             reporter: ["text", "lcov"],
-            include: ["src/**/*.{js,ts}"],
+            include: ["src/**/*.{js,ts}", "sign-in/**/*.ts"],
             exclude: ["src/scripts/**", "src/types/**"],
         },
     },

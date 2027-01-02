@@ -5,8 +5,9 @@
 
 import Plotly from "plotly.js-dist-min";
 import { init_account } from "./account.js";
-import { init_session } from "./auth.js";
+import { follow_session, init_session } from "./auth.js";
 import { init_configure } from "./configure.js";
+import { take_return } from "./github-sign-in.js";
 import { data_files, latest_records, type Manifest, months_between, RunLoader, select_repositories } from "./data.js";
 import {
     escape_html,
@@ -125,6 +126,8 @@ const URL_PARAMS: Record<keyof State, string> = {
 };
 
 const state: State = { ...DEFAULTS };
+/** Whoever is back from signing in with GitHub, once what they came back with is out of the address. */
+const returned = take_return();
 /** Null unless the page was opened through a `?test&...` link. */
 const injection = read_test_injection(window.location.search);
 /** The tab that is open.  Each is opened by going to its address, so it stays the same. */
@@ -896,8 +899,10 @@ document.addEventListener("DOMContentLoaded", () => {
     // At once, rather than when the last image and font have loaded, since the page can be used before that
     document.getElementById("theme_toggle_btn")?.addEventListener("click", toggle_theme);
     bind_controls();
-    init_account();
-    void init_session();
+    // Not to be asked about a sign-in that is about to be replaced
+    if (!returned || returned === "refused") void init_session();
+    else follow_session();
+    init_account(returned);
     follow_header_height();
     if (tab === "figure") {
         const named = new URLSearchParams(window.location.search).get(URL_PARAMS.source) ?? "";

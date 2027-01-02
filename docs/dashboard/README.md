@@ -54,8 +54,9 @@ Each run is counted once, in its latest recorded state.
 
 ### Signing in
 
-**Sign in** takes a personal access token, which the page sends to GitHub alone.
-So far, it is only used to ask whose it is, which needs no scope.
+**Sign in with GitHub** leads to GitHub and back, where that is [set up](sign-in.md).
+A personal access token will do as well, which the page sends to GitHub alone.
+So far, signing in only tells the page who somebody is, for which a token needs no scope.
 It is meant for what the page is to do on behalf of its user.
 
 The token is kept for the tab it was entered in, also if that is closed and reopened, or for the whole browser if **Stay signed in** is checked.
@@ -71,6 +72,7 @@ The site is redeployed on every push to `main`.
 
 Optional repository secrets, as for dandi/usage-page:
 
+- `CLOUDFLARE_ACCOUNT_ID`, `CLOUDFLARE_API_TOKEN`, and `SPECTUS_APP_CLIENT_SECRET`, for [signing in with GitHub](sign-in.md);
 - `CODECOV_TOKEN`, to report coverage to [Codecov](https://codecov.io);
 - `CHROMATIC_STORYBOOK_PROJECT_TOKEN` and `CHROMATIC_PLAYWRIGHT_PROJECT_TOKEN`, to publish to [Chromatic](https://www.chromatic.com); without them, the upload is skipped;
 - `MAIL_USERNAME`, `MAIL_PASSWORD`, and `MAIL_TO`, for the emails about failing daily and weekly tests and npm audits: the Gmail account they are sent from, its app password, and who receives them.

@@ -205,9 +205,9 @@ describe("signing in", () => {
         expect(by_id<HTMLInputElement>("token").value).toBe("");
 
         by_id("account_btn").click();
-        expect(by_id("sign_in_form").hidden).toBe(true);
+        expect(by_id("sign_in").hidden).toBe(true);
         by_id("sign_out_btn").click();
-        expect([account(), dialog().open, by_id("sign_in_form").hidden]).toEqual(["Sign in", false, false]);
+        expect([account(), dialog().open, by_id("sign_in").hidden]).toEqual(["Sign in", false, false]);
         expect(holds()).toEqual([false, false]);
     });
 
@@ -420,5 +420,154 @@ describe("several tabs and earlier pages", () => {
         brought_back();
         await settle();
         expect(asked_of()).toEqual(new Set(["dandi/records"]));
+    });
+});
+
+describe("signing in with GitHub", () => {
+    const WORKER = "https://sign-in.example";
+    const PENDING_KEY = "spectus.sign_in";
+    const TOKEN_URL = `${WORKER}/token`;
+    const github = () => by_id<HTMLButtonElement>("github_btn");
+    const PENDING = { state: "s1", verifier: "v1", kept: "session", return_to: "/?tab=figure" };
+    const pending = (fields = {}) => ({ session: { [PENDING_KEY]: JSON.stringify({ ...PENDING, ...fields }) } });
+    const sent_to = (url: string) =>
+        (fetch_mock.mock.calls as unknown as Array<[string, RequestInit]>)
+            .filter(([address]) => address === url)
+            .map(([, options]) => JSON.parse(options.body as string));
+
+    beforeEach(() => {
+        serve(USER, answer(200, OCTOCAT));
+        serve(TOKEN_URL, answer(200, { access_token: "ghu_1", expires_in: 28800 }));
+        serve(`${WORKER}/revoke`, () => new Response(null, { status: 204 }));
+    });
+
+    it("is not offered where there is no worker for it, and a token is the only way", async () => {
+        await load_page();
+        by_id("account_btn").click();
+        expect([github().hidden, by_id<HTMLDetailsElement>("token_details").open]).toEqual([true, true]);
+        expect(document.activeElement).toBe(by_id("token"));
+    });
+
+    it("leaves for GitHub with what only this tab can complete", async () => {
+        const left_for = vi.fn();
+        await load_page({ url: "/?source=dandi&period=90", sign_in_url: WORKER });
+        const before = window.location.pathname + window.location.search;
+        by_id("account_btn").click();
+        expect([github().hidden, by_id<HTMLDetailsElement>("token_details").open]).toEqual([false, false]);
+        expect(document.activeElement).toBe(github());
+        check("stay_signed_in", true);
+
+        // jsdom goes nowhere, so the address is taken from what it is asked to go to
+        const { begin } = await import("../../src/github-sign-in.js");
+        left_for(await begin("local"));
+        const address = new URL(left_for.mock.calls[0][0]);
+        expect(address.origin + address.pathname).toBe(`${WORKER}/authorize`);
+        expect(address.searchParams.get("redirect_uri")).toBe(`${window.location.origin}/`);
+        const kept = JSON.parse(sessionStorage.getItem(PENDING_KEY)!);
+        expect(kept).toMatchObject({ kept: "local", return_to: before });
+        expect(address.searchParams.get("state")).toBe(kept.state);
+        const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(kept.verifier));
+        expect(address.searchParams.get("code_challenge")).toBe(Buffer.from(digest).toString("base64url"));
+        // Neither of which is the verifier, or the same another time
+        expect(address.href).not.toContain(kept.verifier);
+        expect(await begin("local")).not.toBe(address.href);
+    });
+
+    it("signs in whoever comes back, and has the address as it was", async () => {
+        await load_page({ url: "/?code=c1&state=s1", source: null, sign_in_url: WORKER, kept: pending() });
+        expect(window.location.search).toBe("?tab=figure");
+        expect(sent_to(TOKEN_URL)).toEqual([
+            { code: "c1", code_verifier: "v1", redirect_uri: `${window.location.origin}/` },
+        ]);
+        expect([account(), by_id("account_btn").hasAttribute("disabled")]).toEqual(["octocat", false]);
+        expect(input().placeholder).toBe("octocat/conspectus-data");
+        expect(sessionStorage.getItem(PENDING_KEY)).toBeNull();
+        const { token, expires_at } = JSON.parse(sessionStorage.getItem(SESSION_KEY)!);
+        expect(token).toBe("ghu_1");
+        expect(Math.abs(expires_at - Date.now() - 28800_000)).toBeLessThan(60_000);
+
+        by_id("account_btn").click();
+        by_id("sign_out_btn").click();
+        await settle();
+        expect(sent_to(`${WORKER}/revoke`)).toEqual([{ access_token: "ghu_1" }]);
+    });
+
+    it("stays signed in if that was chosen before leaving, until the token expires", async () => {
+        await load_page({ url: "/?code=c1&state=s1", sign_in_url: WORKER, kept: pending({ kept: "local" }) });
+        const kept = localStorage.getItem(SESSION_KEY)!;
+        expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
+        await load_page({ sign_in_url: WORKER, kept: { local: { [SESSION_KEY]: kept } } });
+        expect(account()).toBe("octocat");
+        const expired = JSON.stringify({ ...JSON.parse(kept), expires_at: Date.now() - 1000 });
+        await load_page({ sign_in_url: WORKER, kept: { local: { [SESSION_KEY]: expired } } });
+        expect(account()).toBe("Sign in");
+    });
+
+    it.each([
+        ["without having left from here", {}],
+        ["with the state of somebody else", pending({ state: "other" })],
+        ["with what is kept in disorder", { session: { [PENDING_KEY]: "{" } }],
+    ])("ignores a link that has somebody come back %s", async (_, kept) => {
+        await load_page({ url: "/?code=c1&state=s1", sign_in_url: WORKER, kept });
+        expect(sent_to(TOKEN_URL)).toEqual([]);
+        expect([account(), dialog().open]).toEqual(["Sign in", false]);
+        expect(window.location.search).not.toMatch(/code|state/);
+        // It is of no more use to anybody else
+        expect(sessionStorage.getItem(PENDING_KEY)).toBeNull();
+    });
+
+    it("leaves whoever did not agree as they were", async () => {
+        const url = "/?error=access_denied&state=s1";
+        const session = { [PENDING_KEY]: JSON.stringify(PENDING), [SESSION_KEY]: as_octocat() };
+        await load_page({ url, sign_in_url: WORKER, kept: { session } });
+        expect([account(), dialog().open, window.location.search]).toEqual(["octocat", false, "?tab=figure"]);
+        expect(sent_to(TOKEN_URL)).toEqual([]);
+    });
+
+    it.each([
+        ["refuses the code", answer(400, { error: "bad_verification_code" })],
+        ["cannot be read", () => new Response("<html>")],
+        [
+            "cannot be reached",
+            () => {
+                throw new TypeError("Failed to fetch");
+            },
+        ],
+    ])("says so if the worker %s", async (_, respond) => {
+        serve(TOKEN_URL, respond);
+        await load_page({ url: "/?code=c1&state=s1", sign_in_url: WORKER, kept: pending() });
+        expect([account(), dialog().open]).toEqual(["Sign in", true]);
+        expect(problem()).toBe("Signing in with GitHub did not work. Please try again.");
+    });
+
+    it("does not go to GitHub where the browser keeps nothing", async () => {
+        await load_page({ sign_in_url: WORKER });
+        vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+            throw new DOMException("blocked", "SecurityError");
+        });
+        by_id("account_btn").click();
+        github().click();
+        await settle();
+        expect(problem()).toBe("This browser keeps nothing for the page, which signing in with GitHub needs.");
+        expect(github().disabled).toBe(false);
+    });
+
+    it("comes back to the site from a preview, which goes on to where it was left", async () => {
+        await load_page({ url: "/spectus/pr-preview/pr-7/?tab=figure", sign_in_url: WORKER });
+        const { begin, take_return } = await import("../../src/github-sign-in.js");
+        const address = new URL((await begin("session"))!);
+        expect(address.searchParams.get("redirect_uri")).toBe(`${window.location.origin}/spectus/`);
+        const { state } = JSON.parse(sessionStorage.getItem(PENDING_KEY)!);
+        window.history.replaceState({}, "", `/spectus/?code=c1&state=${state}`);
+        expect(take_return()).toMatchObject({
+            code: "c1",
+            go_on_to: `${window.location.origin}/spectus/pr-preview/pr-7/?tab=figure`,
+        });
+        expect(window.location.pathname + window.location.search).toBe("/spectus/");
+
+        // Never to another site, whatever is kept
+        sessionStorage.setItem(PENDING_KEY, JSON.stringify({ ...PENDING, return_to: "//evil.example/x" }));
+        window.history.replaceState({}, "", "/spectus/?code=c1&state=s1");
+        expect(take_return()).toMatchObject({ go_on_to: null });
     });
 });
