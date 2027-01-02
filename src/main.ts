@@ -5,7 +5,7 @@
 
 import Plotly from "plotly.js-dist-min";
 import { init_account } from "./account.js";
-import { restore_session } from "./auth.js";
+import { init_session } from "./auth.js";
 import { init_configure } from "./configure.js";
 import { data_files, latest_records, type Manifest, months_between, RunLoader, select_repositories } from "./data.js";
 import {
@@ -54,7 +54,7 @@ import {
 } from "./tables.js";
 import type { WorkflowRun } from "./data.js";
 import { type Lanes, run_timing, type Span, workflow_timings, type WorkflowTiming } from "./timing.js";
-import { describe_failure, parse_source, saved_source, source_url } from "./source.js";
+import { describe_failure, not_a_source, parse_source, saved_source, source_url } from "./source.js";
 import { read_item, write_item } from "./storage.js";
 import { link_tabs, open_tab } from "./tabs.js";
 import { read_test_injection } from "./test-injection.js";
@@ -276,17 +276,37 @@ function ensure_option(select_id: string, value: string, label: string) {
     select.value = value;
 }
 
-/** Writes the settings to the URL, leaving alone what else it carries, such as `?test`. */
-function push_url() {
-    const params = new URLSearchParams(window.location.search);
-    for (const key of Object.keys(DEFAULTS) as Array<keyof State>) {
-        if (state[key] !== DEFAULTS[key]) params.set(URL_PARAMS[key], String(state[key]));
-        else params.delete(URL_PARAMS[key]);
-    }
+/** An address of the page with other parameters. */
+function address_with(params: URLSearchParams, hash = window.location.hash): string {
     // A bare `?test` stays bare, rather than becoming `?test=`
     const query = params.toString().replace(/=(?=&|$)/g, "");
-    window.history.pushState({}, "", window.location.pathname + (query ? `?${query}` : "") + window.location.hash);
-    link_tabs(window.location.search);
+    return window.location.pathname + (query ? `?${query}` : "") + hash;
+}
+
+/**
+ * The address for the settings, leaving alone what else it carries, such as `?test`.  It always names the source, so that
+ * whoever it is sent to sees the same.
+ */
+function current_address(): string {
+    const params = new URLSearchParams(window.location.search);
+    for (const key of Object.keys(DEFAULTS) as Array<keyof State>) {
+        const is_usual = key === "source" ? !state.source || injection?.sample_data : state[key] === DEFAULTS[key];
+        if (is_usual) params.delete(URL_PARAMS[key]);
+        else params.set(URL_PARAMS[key], String(state[key]));
+    }
+    return address_with(params);
+}
+
+function push_url() {
+    window.history.pushState({}, "", current_address());
+    refresh_tab_links();
+}
+
+/** Has the tabs carry along the source of the address, unless it is the one that is saved, as they go by that anyway. */
+function refresh_tab_links() {
+    const params = new URLSearchParams(window.location.search);
+    if (parse_source(params.get(URL_PARAMS.source) ?? "") === saved_source()) params.delete(URL_PARAMS.source);
+    link_tabs(params.toString().replace(/=(?=&|$)/g, ""));
 }
 
 function apply_view_visibility() {
@@ -369,7 +389,7 @@ function bind_controls() {
     window.addEventListener("popstate", () => {
         const { repository, period } = state;
         sync_from_url();
-        link_tabs(window.location.search);
+        refresh_tab_links();
         if (state.repository !== repository || state.period !== period) void load_and_render();
         else render_all();
     });
@@ -456,7 +476,7 @@ async function load(is_superseded: () => boolean): Promise<void> {
         selection_runs = null;
         missing_data = null;
         const is_named = injection?.sample_data || parse_source(state.source);
-        load_error = is_named ? null : `"${state.source}" is not the name of a GitHub repository.`;
+        load_error = is_named ? null : not_a_source(state.source);
         render_all();
         if (load_error) return;
         const loaded = await loader.manifest();
@@ -802,14 +822,34 @@ function render_all() {
 }
 
 /** Goes over to the repository that was just saved, from whichever the address named. */
-function use_saved_source() {
+function use_saved_source(repository: string) {
     DEFAULTS.source = saved_source();
     const params = new URLSearchParams(window.location.search);
     params.delete(URL_PARAMS.source);
-    const query = params.toString().replace(/=(?=&|$)/g, "");
-    window.history.replaceState({}, "", window.location.pathname + (query ? `?${query}` : ""));
+    // Where the browser did not keep it, the address has to
+    if (repository && repository !== DEFAULTS.source) params.set(URL_PARAMS.source, repository);
+    window.history.replaceState({}, "", address_with(params, ""));
     sync_from_url();
-    link_tabs(window.location.search);
+    refresh_tab_links();
+}
+
+/** Shows what was saved since, when the browser brings back the page just as it was left. */
+function catch_up_with_source() {
+    if (tab !== "actions" || saved_source() === DEFAULTS.source) return;
+    DEFAULTS.source = saved_source();
+    const before = state.source;
+    sync_from_url();
+    if (state.source === before) return;
+    loader = null;
+    manifest = null;
+    start_actions();
+}
+
+/** Loads what the actions tab shows, once its address says what that is. */
+function start_actions(): Promise<void> {
+    window.history.replaceState(window.history.state, "", current_address());
+    refresh_tab_links();
+    return load_and_render();
 }
 
 // ── Start-up ─────────────────────────────────────────────────────────────────
@@ -818,6 +858,15 @@ function link_repository() {
     const repository = __REPOSITORY__;
     const source = document.getElementById("source_link") as HTMLAnchorElement | null;
     if (source) source.href = `https://github.com/${repository}`;
+}
+
+/** Keeps note of how tall the header is, which takes one row or more, for sections to be scrolled to below it. */
+function follow_header_height() {
+    const header = document.querySelector<HTMLElement>(".site-header");
+    if (!header || typeof ResizeObserver === "undefined") return;
+    new ResizeObserver(() => {
+        document.documentElement.style.setProperty("--header-height", `${header.offsetHeight}px`);
+    }).observe(header);
 }
 
 /**
@@ -847,9 +896,13 @@ document.addEventListener("DOMContentLoaded", () => {
     // At once, rather than when the last image and font have loaded, since the page can be used before that
     document.getElementById("theme_toggle_btn")?.addEventListener("click", toggle_theme);
     bind_controls();
-    void restore_session();
     init_account();
-    if (tab === "figure") init_configure({ source: state.source, open_source, on_save: use_saved_source });
+    void init_session();
+    follow_header_height();
+    if (tab === "figure") {
+        const named = new URLSearchParams(window.location.search).get(URL_PARAMS.source) ?? "";
+        init_configure({ linked: parse_source(named) ?? named, open_source, on_save: use_saved_source });
+    }
     window.requestAnimationFrame(() => document.documentElement.classList.remove("preload"));
 
     document.querySelectorAll<HTMLAnchorElement>(".section-anchor").forEach((anchor) => {
@@ -863,5 +916,9 @@ document.addEventListener("DOMContentLoaded", () => {
 });
 
 window.addEventListener("load", () => {
-    follow_hash_when_loaded(load_and_render());
+    if (tab === "actions") follow_hash_when_loaded(start_actions());
+});
+
+window.addEventListener("pageshow", (event) => {
+    if (event.persisted) catch_up_with_source();
 });

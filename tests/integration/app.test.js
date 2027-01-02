@@ -245,7 +245,7 @@ test.describe("Spectus workflow runs page", () => {
         await page.locator("#token").fill("ghp_made_up");
         await page.locator("#token").press("Enter");
         await expect(page.locator("#account_dialog")).toBeHidden();
-        await page.locator("#source_suggestion").click();
+        await page.locator("#source_offers button").click();
         await expect(page.locator("#source_status")).toHaveText(
             "Records of 5 repositories, last scanned 30 minutes ago"
         );
@@ -256,6 +256,8 @@ test.describe("Spectus workflow runs page", () => {
             "Records of octocat/conspectus-data, last scanned 30 minutes ago"
         );
         await expect(page.locator("#account_btn")).toHaveText("octocat");
+        // What is copied from here names the repository to whoever gets it
+        await expect(page).toHaveURL(/source=octocat%2Fconspectus-data/);
         await page.goto("/");
         await waitForPlotsToRender(page);
     });

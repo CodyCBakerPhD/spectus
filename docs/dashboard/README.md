@@ -5,7 +5,7 @@ Its layout and test setup follow [dandi/usage-page](https://github.com/dandi/usa
 
 The page is divided into tabs, in the style of [dandi-compute-page](https://github.com/dandi-compute/dandi-compute-page), opened with `?tab=`.
 A tab is a link in the header and the element with the same `data-tab` below it, both in `src/index.html`.
-Only `actions` is built so far; the others are shown disabled.
+Only `actions` and `con/figure` are built so far; the others are shown disabled.
 
 ## The `actions` tab
 
@@ -39,6 +39,7 @@ The page reads its records from the `viewer` branch of a GitHub repository, stra
 Which repository is up to whoever looks at the page, who says so on the **con/figure** tab: its `owner/name`, its address, or only its owner if it is called `conspectus-data`.
 The browser remembers it from then on.
 Before that, the page asks for nothing and shows nothing.
+The address of the actions tab always names the repository, so that whoever it is sent to sees the same.
 To whoever is [signed in](#signing-in), the tab suggests their own `conspectus-data`, and it leads to where GitHub makes one from the template.
 A link with `?source=` shows another repository without changing what is remembered.
 
@@ -57,9 +58,10 @@ Each run is counted once, in its latest recorded state.
 So far, it is only used to ask whose it is, which needs no scope.
 It is meant for what the page is to do on behalf of its user.
 
-The token is forgotten once the tab is closed, unless **Stay signed in** is checked.
+The token is kept for the tab it was entered in, also if that is closed and reopened, or for the whole browser if **Stay signed in** is checked.
+Signing out forgets it in every tab.
 Until then, every page on the same origin can read it, such as all other GitHub Pages of the same owner.
-That is why pull requests from forks get no preview, which would be one of them.
+That is why pull requests from forks and from Dependabot get no preview, which would be one of them.
 
 ## Setup
 

@@ -29,12 +29,15 @@ const FIGURE = "/?tab=figure";
 const SESSION_KEY = "spectus.session";
 const USER = "https://api.github.com/user";
 const OCTOCAT = { id: 583231, login: "octocat" };
+const MONALISA = { id: 2, login: "monalisa" };
 const as_octocat = (token = "ghp_good") => JSON.stringify({ token, user: OCTOCAT });
 const answer = (status: number, body: unknown) => () => new Response(JSON.stringify(body), { status });
 
 const input = () => by_id<HTMLInputElement>("source");
 const status = () => by_id("source_status").textContent;
-const suggestion = () => by_id<HTMLButtonElement>("source_suggestion");
+const notice = () => by_id("source_notice").textContent;
+const offers = () => Array.from(by_id("source_offers").querySelectorAll("button"));
+const offered = () => offers().map((button) => button.textContent);
 const account = () => by_id("account_btn").textContent;
 const dialog = () => by_id<HTMLDialogElement>("account_dialog");
 const problem = () => by_id("sign_in_problem").textContent;
@@ -62,7 +65,7 @@ describe("the con/figure tab", () => {
         expect(query('.page-content[data-tab="figure"]').hidden).toBe(false);
         expect(query('.page-content[data-tab="actions"]').hidden).toBe(true);
         expect([input().value, input().placeholder, status()]).toEqual(["", "owner/repository", ""]);
-        expect(suggestion().hidden).toBe(true);
+        expect(offered()).toEqual([]);
         expect(fetched_urls()).toEqual([]);
         const create = new URL(by_id<HTMLAnchorElement>("new_source_link").href);
         expect(create.origin + create.pathname).toBe("https://github.com/new");
@@ -93,7 +96,7 @@ describe("the con/figure tab", () => {
         await load_page({ url: FIGURE });
         expect(input().value).toBe(SOURCE);
         await save("");
-        expect([saved(), status(), by_id("data_link").hidden]).toEqual([null, "", true]);
+        expect([saved(), status(), by_id("data_link").hidden]).toEqual([null, "No data repository is set.", true]);
     });
 
     it("keeps one that has no records yet, but nothing that is no repository", async () => {
@@ -105,13 +108,32 @@ describe("the con/figure tab", () => {
         expect([saved(), status()]).toEqual(["new/one", '"../evil" is not the name of a GitHub repository.']);
     });
 
-    it("shows the one the address names, which saving takes out of it", async () => {
+    it("tells what the address names from what is saved, and offers to save it", async () => {
         await load_page({ url: "/?source=dandi&tab=figure" });
-        expect([input().value, saved()]).toEqual(["dandi/conspectus-data", SOURCE]);
-        submit("source_form");
+        expect([input().value, saved()]).toEqual([SOURCE, SOURCE]);
+        expect(notice()).toBe("This address is for dandi/conspectus-data.");
+        expect(offered()).toEqual(["Use dandi/conspectus-data"]);
+        expect(query('.site-tab[data-tab="actions"]').getAttribute("href")).toBe("?source=dandi&tab=actions");
+        offers()[0].click();
         await settle();
         expect([window.location.search, saved()]).toEqual(["?tab=figure", "dandi/conspectus-data"]);
+        expect([notice(), offered()]).toEqual(["", []]);
+        expect(document.activeElement).toBe(input());
         expect(query('.site-tab[data-tab="actions"]').getAttribute("href")).toBe("?tab=actions");
+    });
+
+    it("leaves the address behind for what is saved", async () => {
+        await load_page({ url: "/?source=dandi&tab=figure" });
+        submit("source_form");
+        await settle();
+        expect([window.location.search, saved(), notice()]).toEqual(["?tab=figure", SOURCE, ""]);
+    });
+
+    it("says nothing of an address that names what is saved, and so of one that names nothing at all", async () => {
+        await load_page({ url: `/?source=${SOURCE}&tab=figure` });
+        expect([notice(), offered()]).toEqual(["", []]);
+        await load_page({ url: "/?source=a/b/c&tab=figure" });
+        expect([notice(), offered()]).toEqual(['"a/b/c" is not the name of a GitHub repository.', []]);
     });
 
     it("says nothing about one once another was named", async () => {
@@ -126,15 +148,23 @@ describe("the con/figure tab", () => {
         expect(status()).toMatch(/^Records of 5/);
     });
 
-    it("goes on without storage", async () => {
-        await load_page({ url: FIGURE, source: null });
+    it("has the address remember it where the browser does not", async () => {
         const refuse = () => {
             throw new DOMException("blocked", "SecurityError");
         };
+        await load_page({ url: FIGURE, source: null });
         vi.spyOn(Storage.prototype, "setItem").mockImplementation(refuse);
         vi.spyOn(Storage.prototype, "getItem").mockImplementation(refuse);
         await save("dandi/records");
-        expect(status()).toMatch(/^Records of 5/);
+        expect(status()).toMatch(/^Records of 5 .+ This browser does not remember it, but the address does\.$/);
+        expect(window.location.search).toBe("?tab=figure&source=dandi%2Frecords");
+        expect(query('.site-tab[data-tab="actions"]').getAttribute("href")).toBe("?source=dandi%2Frecords&tab=actions");
+        serve(USER, answer(200, OCTOCAT));
+        await sign_in("ghp_good");
+        expect([dialog().open, account()]).toEqual([true, "octocat"]);
+        expect(by_id("session_note").textContent).toBe(
+            "This browser keeps nothing for the page, so only until you leave it."
+        );
     });
 });
 
@@ -154,10 +184,10 @@ describe("signing in", () => {
         );
         expect(by_id<HTMLAnchorElement>("account_link").href).toBe("https://github.com/octocat");
         expect([input().value, input().placeholder]).toEqual(["", "octocat/conspectus-data"]);
-        expect([suggestion().hidden, suggestion().textContent]).toEqual([false, "Use octocat/conspectus-data"]);
-        suggestion().click();
+        expect(offered()).toEqual(["Use octocat/conspectus-data"]);
+        offers()[0].click();
         await settle();
-        expect([saved(), suggestion().hidden]).toEqual(["octocat/conspectus-data", true]);
+        expect([saved(), offered()]).toEqual(["octocat/conspectus-data", []]);
         // The token goes to GitHub's API alone
         for (const [url, sent] of fetch_mock.mock.calls as unknown as Array<[string, unknown]>) {
             expect(JSON.stringify(sent ?? {}).includes("ghp_good")).toBe(url === USER);
@@ -199,6 +229,7 @@ describe("signing in", () => {
         await sign_in("ghp_bad");
         expect([problem(), dialog().open, account()]).toEqual([message, true, "Sign in"]);
         expect(by_id<HTMLButtonElement>("sign_in_btn").disabled).toBe(false);
+        expect(document.activeElement).toBe(by_id("token"));
         expect(sessionStorage.getItem(SESSION_KEY)).toBeNull();
         // And no more once the dialog is opened again
         by_id("account_close_btn").click();
@@ -235,12 +266,159 @@ describe("signing in", () => {
         }
     );
 
-    it("closes on a click beside the dialog, not on one in it", async () => {
+    it("saves the repository that the empty field suggests, if none was saved before", async () => {
+        serve("/refs/heads/viewer/manifest.json", JSON.stringify(MANIFEST));
+        const kept = { session: { [SESSION_KEY]: as_octocat() } };
+        await load_page({ url: FIGURE, source: null, kept });
+        await save("");
+        expect(saved()).toBe("octocat/conspectus-data");
+        await save("");
+        expect([saved(), input().placeholder]).toEqual([null, "octocat/conspectus-data"]);
+    });
+
+    it("is called off by closing the dialog, whatever GitHub answers after that", async () => {
+        for (const respond of [answer(200, OCTOCAT), answer(401, {})]) {
+            serve(USER, respond);
+            await load_page({ source: null });
+            const release = hold(/user$/);
+            await sign_in("ghp_wrong", true);
+            expect(by_id<HTMLButtonElement>("sign_in_btn").disabled).toBe(true);
+            dialog().close();
+            by_id("account_btn").click();
+            expect([by_id<HTMLButtonElement>("sign_in_btn").disabled, document.activeElement]).toEqual([
+                false,
+                by_id("token"),
+            ]);
+            release();
+            await settle();
+            expect([account(), dialog().open, problem()]).toEqual(["Sign in", true, ""]);
+            expect(localStorage.getItem(SESSION_KEY)).toBeNull();
+        }
+    });
+
+    it("closes on a click beside the dialog, but not on its margin or for a press that began inside", async () => {
+        await load_page();
+        vi.spyOn(dialog(), "getBoundingClientRect").mockReturnValue(new DOMRect(100, 100, 300, 200));
+        const press = (type: string, target: HTMLElement, x: number, y: number) =>
+            target.dispatchEvent(new MouseEvent(type, { bubbles: true, clientX: x, clientY: y }));
+        by_id("account_btn").click();
+        press("mousedown", dialog(), 105, 105);
+        press("click", dialog(), 105, 105);
+        press("mousedown", by_id("token"), 200, 150);
+        press("click", dialog(), 20, 150);
+        expect(dialog().open).toBe(true);
+        press("mousedown", dialog(), 20, 150);
+        press("click", dialog(), 20, 150);
+        expect(dialog().open).toBe(false);
+    });
+
+    it("leaves no token in the field of a page that is left", async () => {
         await load_page();
         by_id("account_btn").click();
-        by_id("account_title").click();
-        expect(dialog().open).toBe(true);
-        dialog().click();
-        expect(dialog().open).toBe(false);
+        by_id<HTMLInputElement>("token").value = "ghp_typed";
+        window.dispatchEvent(new Event("pagehide"));
+        expect(by_id<HTMLInputElement>("token").value).toBe("");
+    });
+
+    it("is not done within the page of somebody else", async () => {
+        vi.spyOn(window, "top", "get").mockReturnValue({} as Window & typeof globalThis);
+        await load_page({ source: null, kept: { local: { [SESSION_KEY]: as_octocat() } } });
+        expect(account()).toBe("Sign in");
+        await sign_in("ghp_good");
+        expect([problem(), fetched_urls()]).toEqual(["Open the page itself to sign in.", []]);
+    });
+});
+
+describe("several tabs and earlier pages", () => {
+    const local = () => localStorage.getItem(SESSION_KEY);
+    const session = () => sessionStorage.getItem(SESSION_KEY);
+    const storage_event = (key: string | null) => window.dispatchEvent(new StorageEvent("storage", { key }));
+    const brought_back = () =>
+        window.dispatchEvent(Object.assign(new Event("pageshow"), { persisted: true }) as unknown as Event);
+
+    beforeEach(() => serve(USER, answer(200, OCTOCAT)));
+
+    it("follow who signs in to stay, or out, in another one", async () => {
+        await load_page({ kept: { local: { [SESSION_KEY]: as_octocat() } } });
+        localStorage.setItem(SESSION_KEY, JSON.stringify({ token: "ghp_other", user: MONALISA }));
+        storage_event("something else");
+        expect(account()).toBe("octocat");
+        storage_event(SESSION_KEY);
+        expect(account()).toBe("monalisa");
+        localStorage.clear();
+        storage_event(null);
+        expect(account()).toBe("Sign in");
+    });
+
+    it("are signed out as well where they were signed in by themselves", async () => {
+        await load_page({ kept: { session: { [SESSION_KEY]: as_octocat() } } });
+        const other = new BroadcastChannel("spectus.signed_out");
+        const arrives = () => new Promise((resolve) => setTimeout(resolve, 30));
+        other.postMessage(MONALISA.id);
+        await arrives();
+        expect(account()).toBe("octocat");
+        other.postMessage(OCTOCAT.id);
+        await arrives();
+        expect([account(), session()]).toEqual(["Sign in", null]);
+
+        const heard = vi.fn();
+        other.addEventListener("message", ({ data }) => heard(data));
+        await sign_in("ghp_good");
+        by_id("sign_out_btn").click();
+        await arrives();
+        expect(heard).toHaveBeenCalledExactlyOnceWith(OCTOCAT.id);
+        other.close();
+    });
+
+    it("are not signed in any more when the browser brings them back after signing out", async () => {
+        await load_page({ kept: { local: { [SESSION_KEY]: as_octocat() } } });
+        localStorage.removeItem(SESSION_KEY);
+        window.dispatchEvent(new Event("pageshow"));
+        expect(account()).toBe("octocat");
+        brought_back();
+        expect(account()).toBe("Sign in");
+    });
+
+    it("do not have a renamed user signed in again after signing out", async () => {
+        serve(USER, answer(200, { ...OCTOCAT, login: "renamed" }));
+        const release = hold(/user$/);
+        await load_page({ kept: { local: { [SESSION_KEY]: as_octocat() } }, before_load: () => {} });
+        by_id("sign_out_btn").click();
+        release();
+        await settle();
+        expect([account(), local()]).toEqual(["Sign in", null]);
+    });
+
+    it("leave the lasting sign-in alone when they are signed in by themselves", async () => {
+        const lasting = JSON.stringify({ token: "ghp_lasting", user: MONALISA });
+        await load_page({ kept: { session: { [SESSION_KEY]: as_octocat() }, local: { [SESSION_KEY]: lasting } } });
+        expect([account(), local()]).toEqual(["octocat", lasting]);
+
+        // Nor does it go when the tab's own is refused, which then takes it over
+        serve(USER, answer(401, {}));
+        fetch_mock.mockClear();
+        let asked = 0;
+        serve(USER, () => answer(asked++ ? 200 : 401, asked > 1 ? MONALISA : {})());
+        await load_page({ kept: { session: { [SESSION_KEY]: as_octocat() }, local: { [SESSION_KEY]: lasting } } });
+        expect([account(), session(), local()]).toEqual(["monalisa", null, lasting]);
+    });
+
+    it("show the repository that was saved since, when the browser brings them back", async () => {
+        serve("/refs/heads/viewer/manifest.json", JSON.stringify(MANIFEST));
+        await load_page({ source: null });
+        const actions = query('.page-content[data-tab="actions"]');
+        brought_back();
+        expect(actions.classList.contains("is-empty")).toBe(true);
+        localStorage.setItem(SOURCE_KEY, "dandi/records");
+        brought_back();
+        await settle();
+        expect(actions.classList.contains("is-empty")).toBe(false);
+        const asked_of = () => new Set(fetched_urls().map((url) => url.split("/refs/")[0].split(".com/")[1]));
+        expect(asked_of()).toEqual(new Set(["dandi/records"]));
+        // One that names its own stays with it
+        localStorage.setItem(SOURCE_KEY, "other/records");
+        brought_back();
+        await settle();
+        expect(asked_of()).toEqual(new Set(["dandi/records"]));
     });
 });

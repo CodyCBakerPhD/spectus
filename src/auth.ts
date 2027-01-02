@@ -1,8 +1,11 @@
 /**
  * Who is signed in to GitHub, by a token that the page keeps and sends to GitHub alone.
  *
- * It is kept until the tab is closed unless the user asks for longer.  Every page on this origin can read what is kept,
- * which is why previews of pull requests from forks are not deployed next to this one.
+ * It is kept for this tab only, unless the user asks to stay signed in.  A tab may be signed in by itself while others
+ * share the lasting sign-in, so each touches only what it was signed in from, except for signing out, which ends it all.
+ *
+ * Every page on this origin can read what is kept, which is why previews of pull requests that hold code nobody here has
+ * seen are not deployed next to this one.
  */
 
 import { type Kept, read_item, write_item } from "./storage.js";
@@ -25,11 +28,21 @@ interface Session {
 /** Why somebody could not be signed in, in words for them. */
 export class SignInError extends Error {}
 
+/** That GitHub does not accept a token, as opposed to not answering. */
+class RefusedError extends SignInError {}
+
 let session: Session | null = null;
 const listeners: Array<() => void> = [];
+/** Tells the other tabs who signed out, since what one of them keeps for itself cannot be reached from here. */
+const signed_out = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("spectus.signed_out");
 
 export function signed_in_user(): User | null {
     return session?.user ?? null;
+}
+
+/** Whether the sign-in outlasts the page; not where the browser blocks site storage. */
+export function is_session_kept(): boolean {
+    return session !== null && kept_session()?.token === session.token;
 }
 
 /** Calls a function whenever somebody signs in or out. */
@@ -37,10 +50,8 @@ export function on_session_change(listener: () => void): void {
     listeners.push(listener);
 }
 
-function set_session(next: Session | null, kept: Kept | null): void {
+function set_session(next: Session | null): void {
     session = next;
-    write_item("session", KEY, next && kept === "session" ? JSON.stringify(next) : null);
-    write_item("local", KEY, next && kept === "local" ? JSON.stringify(next) : null);
     for (const listener of listeners) listener();
 }
 
@@ -50,55 +61,106 @@ function read_user(value: unknown): User | null {
     return { id: id as number, login };
 }
 
+function read_session(kept: Kept): Session | null {
+    try {
+        const { token, user: whoever } = JSON.parse(read_item(kept, KEY) ?? "{}") as Record<string, unknown>;
+        const user = read_user(whoever);
+        return user && typeof token === "string" && TOKEN.test(token) ? { token, user } : null;
+    } catch {
+        return null;
+    }
+}
+
+/** The sign-in of this tab, or else the lasting one. */
+function kept_session(): Session | null {
+    return read_session("session") ?? read_session("local");
+}
+
+/** Takes over what is kept now, which another tab, or a later page in this one, may have changed. */
+function catch_up(): void {
+    const now = kept_session();
+    if (now?.token !== session?.token) set_session(now);
+}
+
 /** Asks GitHub whose a token is. */
-async function identify(token: string): Promise<User> {
+async function identify(token: string, signal?: AbortSignal): Promise<User> {
     let response: Response;
     try {
         response = await fetch(`${API_URL}/user`, {
             headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}` },
             cache: "no-store",
+            signal,
         });
     } catch {
         throw new SignInError("GitHub could not be reached.");
     }
-    if (response.status === 401) throw new SignInError("GitHub does not accept this token.");
+    if (response.status === 401) throw new RefusedError("GitHub does not accept this token.");
     const user = response.ok ? read_user(await response.json().catch(() => null)) : null;
     if (!user) throw new SignInError(`GitHub did not say whose token this is (${response.status}).`);
     return user;
 }
 
-/** Signs in with a token, for as long as the tab is open or for good. */
-export async function sign_in(text: string, kept: Kept): Promise<void> {
+/** A page within another could have its user click on what they do not see. */
+const is_framed = (): boolean => window.top !== window.self;
+
+/** Signs in with a token, for this tab or to stay, unless that is called off before GitHub has answered. */
+export async function sign_in(text: string, kept: Kept, signal: AbortSignal): Promise<void> {
+    if (is_framed()) throw new SignInError("Open the page itself to sign in.");
     const token = text.trim();
     if (!TOKEN.test(token)) throw new SignInError("This is not a token.");
-    set_session({ token, user: await identify(token) }, kept);
+    const next = { token, user: await identify(token, signal) };
+    if (signal.aborted) return;
+    write_item(kept, KEY, JSON.stringify(next));
+    // Or this tab would go on with the one before
+    if (kept === "local") write_item("session", KEY, null);
+    set_session(next);
 }
 
+/** Forgets every token of whoever is signed in, here and in the other tabs. */
 export function sign_out(): void {
-    set_session(null, null);
+    const user = session?.user;
+    write_item("session", KEY, null);
+    write_item("local", KEY, null);
+    set_session(null);
+    if (user) signed_out?.postMessage(user.id);
 }
 
-/** Signs in whoever still was on the last visit, and out again if their token is no longer good. */
-export async function restore_session(): Promise<void> {
+/** Signs in whoever still is, and goes on to the next one kept if GitHub no longer accepts a token. */
+async function restore(): Promise<void> {
     for (const kept of ["session", "local"] as const) {
-        let found: Partial<Session> | null;
+        const found = read_session(kept);
+        if (!found) continue;
+        set_session(found);
+        // Somebody may have signed in or out while GitHub was asked
+        const is_current = () => read_session(kept)?.token === found.token;
         try {
-            found = JSON.parse(read_item(kept, KEY) ?? "null");
-        } catch {
-            found = null;
-        }
-        const user = read_user(found?.user);
-        if (!user || typeof found?.token !== "string" || !TOKEN.test(found.token)) continue;
-        const { token } = found;
-        set_session({ token, user }, kept);
-        try {
-            const now = await identify(token);
-            // Somebody else may have signed in while GitHub was asked
-            if (session?.token === token && now.login !== user.login) set_session({ token, user: now }, kept);
+            const user = await identify(found.token);
+            if (user.login !== found.user.login && is_current()) {
+                write_item(kept, KEY, JSON.stringify({ token: found.token, user }));
+                set_session({ token: found.token, user });
+            }
+            return;
         } catch (error) {
-            const is_refused = error instanceof SignInError && error.message.includes("does not accept");
-            if (is_refused && session?.token === token) sign_out();
+            if (!(error instanceof RefusedError)) return;
+            if (is_current()) write_item(kept, KEY, null);
+            if (session?.token === found.token) set_session(null);
         }
-        return;
     }
+}
+
+/** Takes up the sign-in there is, and follows it from then on. */
+export async function init_session(): Promise<void> {
+    if (is_framed()) return;
+    window.addEventListener("storage", (event) => {
+        if (event.key === KEY || event.key === null) catch_up();
+    });
+    // The browser may bring back a page just as it was left, with what was signed out of since
+    window.addEventListener("pageshow", (event) => {
+        if (event.persisted) catch_up();
+    });
+    signed_out?.addEventListener("message", ({ data }) => {
+        if (read_session("session")?.user.id === data) write_item("session", KEY, null);
+        catch_up();
+    });
+    await restore();
 }

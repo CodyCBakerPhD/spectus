@@ -1,7 +1,7 @@
 name: Preview deploy
 
-# Publishes the site built by `preview.yml`, unless it is from a fork. What a
-# pull request runs gets a read-only token, so the build does not push to
+# Publishes the site built by `preview.yml`, unless it is from a fork or from
+# Dependabot. What a pull request runs gets a read-only token, so the build does not push to
 # `gh-pages` itself; `workflow_run` always runs this file as it is on `main`,
 # with write access.
 #
@@ -25,11 +25,12 @@ concurrency:
 
 jobs:
   deploy-preview:
-    # Not from a fork: a preview is served from the same origin as the site itself, where it could read the token of whoever
-    # is signed in there
+    # Not for code nobody here has seen, which is that of a fork or of a new version of a dependency: a preview is served
+    # from the same origin as the site itself, where it could read the token of whoever is signed in there
     if: >-
       github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.head_repository.full_name == github.repository
+      && !startsWith(github.event.workflow_run.head_branch, 'dependabot/')
     runs-on: ubuntu-latest
     permissions:
       actions: read

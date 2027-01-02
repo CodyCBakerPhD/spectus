@@ -15,6 +15,11 @@
     /* Tooltips sit on --color-header, which is dark under both themes, so their
        text stays light in both and is not part of the light-theme overrides. */
     --color-tooltip-text: #e0e0e0;
+    /* Links within text, filled buttons, and problems, each legible on what it stands on */
+    --color-link: #79c7d4;
+    --color-button: #79c7d4;
+    --color-button-text: #10182b;
+    --color-problem: #ff8a8a;
     /* ─────────────────────────────────────────────────────────────────────── */
     --font-main: 'Source Sans 3', -apple-system, sans-serif;
     --radius: 6px;
@@ -34,6 +39,10 @@
     --color-accent-subtle: rgba(var(--color-accent-rgb), 0.1);
     --color-scrollbar-thumb: rgba(var(--color-accent-rgb), 0.45);
     --color-scrollbar-thumb-hover: rgba(var(--color-accent-rgb), 0.75);
+    --color-link: #2b6f7b;
+    --color-button: #2b6f7b;
+    --color-button-text: #ffffff;
+    --color-problem: #c62f2f;
 }
 
 *, *::before, *::after {
@@ -264,6 +273,15 @@ body {
     overflow: visible;
 }
 
+/* Where it does not fit, it scrolls, at the price of its tooltips */
+@media (max-height: 420px) {
+    .account-dialog {
+        max-height: calc(100vh - 24px);
+        box-sizing: border-box;
+        overflow: auto;
+    }
+}
+
 .account-dialog::backdrop {
     background: rgba(0, 0, 0, 0.5);
 }
@@ -287,7 +305,7 @@ body {
 }
 
 .account-dialog a {
-    color: var(--color-accent);
+    color: var(--color-link);
 }
 
 .account-close-btn {
@@ -303,12 +321,18 @@ body {
     cursor: pointer;
 }
 
-.account-problem {
+.account-problem,
+.account-note {
     margin: 0;
-    color: #d03b3b;
+    color: var(--color-problem);
 }
 
-.account-problem:empty {
+.account-note {
+    color: var(--color-text-secondary);
+}
+
+.account-problem:empty,
+.account-note:empty {
     display: none;
 }
 
@@ -317,20 +341,20 @@ body {
     font: inherit;
     font-size: 0.9rem;
     text-decoration: none;
-    color: #fff;
-    background: var(--color-accent-hover);
+    color: var(--color-button-text);
+    background: var(--color-button);
     border: 1px solid transparent;
     border-radius: var(--radius);
     cursor: pointer;
 }
 
-[data-theme="dark"] .action-btn {
-    color: #10182b;
-}
-
 .action-btn:disabled {
     opacity: 0.6;
     cursor: default;
+}
+
+.source-offers {
+    display: contents;
 }
 
 .action-btn.action-btn-quiet {
@@ -354,8 +378,9 @@ body {
     margin-top: 24px;
 }
 
-#source_status {
-    margin: 14px 0 40px;
+#source_status,
+#source_notice {
+    margin: 14px 0;
 }
 
 /* Before a data repository is set, there is nothing on the tab but where to do so */
@@ -371,7 +396,7 @@ body {
 }
 
 .no-source a {
-    color: var(--color-accent);
+    color: var(--color-link);
 }
 
 .page-content:not([hidden]) {
@@ -624,8 +649,8 @@ input[type="password"]:focus {
     margin: 16px auto 0;
     width: fit-content;
     max-width: 100%;
-    /* 48 px sticky header + 12 px breathing room */
-    scroll-margin-top: 60px;
+    /* Below the sticky header, whose height main.ts measures, with some room to breathe */
+    scroll-margin-top: calc(var(--header-height, 48px) + 12px);
 }
 
 /* ── Per-plot anchor link ──
@@ -1187,7 +1212,7 @@ input[type="password"]:focus {
         flex-wrap: wrap;
         height: auto;
         padding: 8px 10px;
-        row-gap: 8px;
+        gap: 8px;
     }
 
     .site-tabs {
@@ -1200,8 +1225,14 @@ input[type="password"]:focus {
         text-align: center;
     }
 
-    .PlotViewControls {
-        scroll-margin-top: 92px;
+    /* The avatar will do */
+    .account-btn.is-signed-in {
+        padding: 1px;
+        border-radius: 50%;
+    }
+
+    .account-btn.is-signed-in span {
+        display: none;
     }
 
     /* Reclaim the page gutters for the controls, which are the widest thing

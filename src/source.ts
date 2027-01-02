@@ -53,6 +53,11 @@ export function new_source_url(): string {
     return `https://github.com/new?${new URLSearchParams(fields)}`;
 }
 
+/** What to say about some text that names no repository. */
+export function not_a_source(text: string): string {
+    return `"${text}" is not the name of a GitHub repository.`;
+}
+
 /** What to say when the manifest of a source cannot be loaded. */
 export function describe_failure(source: string, error: unknown): string {
     if (error instanceof ResponseError && error.status === 404) return `${source} has no records for this page.`;

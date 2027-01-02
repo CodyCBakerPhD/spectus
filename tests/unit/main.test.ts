@@ -191,9 +191,9 @@ describe("page load", () => {
         expect(document.documentElement.classList.contains("preload")).toBe(false);
     });
 
-    it("leaves the URL alone while every setting is at its default", async () => {
+    it("names only the source in the URL while every setting is at its default", async () => {
         await load_page();
-        expect(window.location.search).toBe("");
+        expect(window.location.search).toBe("?source=con%2Fconspectus-data");
     });
 });
 
@@ -292,7 +292,7 @@ describe("controls", () => {
 
     it("minds a control used before everything has loaded", async () => {
         await load_page({ before_load: () => choose("period", "7") });
-        expect(window.location.search).toBe("?period=7");
+        expect(window.location.search).toBe("?source=con%2Fconspectus-data&period=7");
         expect(totals()[0]).toEqual(["Runs", format_count(expected_totals(7).runs)]);
     });
 
@@ -346,7 +346,7 @@ describe("controls", () => {
         choose("lanes", "repository");
         choose("span", "week");
         await settle();
-        expect(window.location.search).toBe("?lanes=repository&span=week");
+        expect(window.location.search).toBe("?source=con%2Fconspectus-data&lanes=repository&span=week");
         expect(lanes()).toHaveLength(5);
         expect(last_plot("timing_plot").layout.title.text).toBe("Jobs at once by time of the week (UTC)");
         choose("lanes", "none");
@@ -413,7 +413,7 @@ describe("controls", () => {
         await load_page({ url: "/?period=7" });
         query<HTMLAnchorElement>('a.section-anchor[href="#grid"]').click();
         expect(window.location.hash).toBe("#grid");
-        expect(window.location.search).toBe("?period=7");
+        expect(window.location.search).toBe("?period=7&source=con%2Fconspectus-data");
         expect(scrolled_to).toHaveBeenCalled();
     });
 
@@ -507,11 +507,11 @@ describe("source", () => {
         serve_other("other/records");
         await load_page({ source: "other/records" });
         expect(actions().classList.contains("is-empty")).toBe(false);
-        expect(window.location.search).toBe("");
+        expect(window.location.search).toBe("?source=other%2Frecords");
         expect(by_id("data_status").textContent).toMatch(/^Records of other\/records, last scanned/);
         choose("period", "90");
         await settle();
-        expect(window.location.search).toBe("?period=90");
+        expect(window.location.search).toBe("?source=other%2Frecords&period=90");
     });
 
     it("is none where what was saved is no repository", async () => {
