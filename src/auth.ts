@@ -8,13 +8,15 @@
  * seen are not deployed next to this one.
  */
 
-import { type Returned, revoke, trade } from "./github-sign-in.js";
+import { type Agreed, revoke, trade } from "./github-sign-in.js";
 import { type Kept, read_item, write_item } from "./storage.js";
 
 const API_URL = "https://api.github.com";
 const KEY = "spectus.session";
 const TOKEN = /^[\w.-]+$/;
 const LOGIN = /^[A-Za-z0-9][A-Za-z0-9_-]*$/;
+/** After this long, GitHub is not going to answer. */
+const PATIENCE_MS = 15_000;
 
 export interface User {
     id: number;
@@ -35,6 +37,7 @@ export class SignInError extends Error {}
 class RefusedError extends SignInError {}
 
 let session: Session | null = null;
+let expiry: ReturnType<typeof setTimeout> | undefined;
 const listeners: Array<() => void> = [];
 /** Tells the other tabs who signed out, since what one of them keeps for itself cannot be reached from here. */
 const signed_out = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("spectus.signed_out");
@@ -55,6 +58,8 @@ export function on_session_change(listener: () => void): void {
 
 function set_session(next: Session | null): void {
     session = next;
+    clearTimeout(expiry);
+    if (next?.expires_at) expiry = setTimeout(end_if_expired, next.expires_at - Date.now() + 1000);
     for (const listener of listeners) listener();
 }
 
@@ -83,6 +88,11 @@ function kept_session(): Session | null {
     return read_session("session") ?? read_session("local");
 }
 
+/** Signs out somebody whose token is no longer good.  Not by what is kept, as the browser may keep nothing. */
+function end_if_expired(): void {
+    if (session?.expires_at && session.expires_at <= Date.now()) set_session(kept_session());
+}
+
 /** Takes over what is kept now, which another tab, or a later page in this one, may have changed. */
 function catch_up(): void {
     const now = kept_session();
@@ -90,13 +100,14 @@ function catch_up(): void {
 }
 
 /** Asks GitHub whose a token is. */
-async function identify(token: string, signal?: AbortSignal): Promise<User> {
+async function identify(token: string, called_off?: AbortSignal): Promise<User> {
+    const signals = [AbortSignal.timeout(PATIENCE_MS), ...(called_off ? [called_off] : [])];
     let response: Response;
     try {
         response = await fetch(`${API_URL}/user`, {
             headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}` },
             cache: "no-store",
-            signal,
+            signal: AbortSignal.any(signals),
         });
     } catch {
         throw new SignInError("GitHub could not be reached.");
@@ -127,21 +138,46 @@ function take_up(next: Session, kept: Kept): void {
 }
 
 /** Signs in whoever is back from GitHub. */
-export async function sign_in_with_github(returned: Returned): Promise<void> {
+export async function sign_in_with_github(agreed: Agreed): Promise<void> {
     if (is_framed()) throw new SignInError("Open the page itself to sign in.");
-    const grant = await trade(returned);
-    if (!grant) throw new SignInError("Signing in with GitHub did not work. Please try again.");
-    take_up({ ...grant, user: await identify(grant.token) }, returned.kept);
+    try {
+        const grant = await trade(agreed);
+        if (typeof grant === "string") {
+            throw new SignInError(`Signing in with GitHub did not work (${grant}). Please try again.`);
+        }
+        try {
+            take_up({ ...grant, user: await identify(grant.token) }, agreed.kept);
+        } catch (error) {
+            // Nobody is going to use it
+            void revoke(grant.token);
+            throw error;
+        }
+    } catch (error) {
+        // Another tab may have signed in to stay meanwhile
+        await restore();
+        throw error;
+    }
 }
 
-/** Forgets every token of whoever is signed in, here and in the other tabs. */
-export function sign_out(): void {
-    const user = session?.user;
-    if (session?.expires_at !== undefined) revoke(session.token);
+/** The tokens, here and in the browser, that GitHub gave the page, and that it can have GitHub forget. */
+function revocable_sessions(): Session[] {
+    const all = [session, read_session("session"), read_session("local")];
+    const given = all.filter((each): each is Session => each?.expires_at !== undefined);
+    return Array.from(new Map(given.map((each) => [each.token, each])).values());
+}
+
+/**
+ * Forgets every token of whoever is signed in, here and in the other tabs, and says whether GitHub has forgotten those
+ * it gave the page.  Nobody is signed in any more in any case.
+ */
+export async function sign_out(): Promise<boolean> {
+    const users = new Set([session, read_session("session"), read_session("local")].map((each) => each?.user.id));
+    const revoked = revocable_sessions().map(({ token }) => revoke(token));
     write_item("session", KEY, null);
     write_item("local", KEY, null);
     set_session(null);
-    if (user) signed_out?.postMessage(user.id);
+    for (const id of users) if (id !== undefined) signed_out?.postMessage(id);
+    return (await Promise.all(revoked)).every(Boolean);
 }
 
 /** Signs in whoever still is, and goes on to the next one kept if GitHub no longer accepts a token. */
@@ -184,7 +220,13 @@ export function follow_session(): void {
         if (event.persisted) catch_up();
     });
     signed_out?.addEventListener("message", ({ data }) => {
-        if (read_session("session")?.user.id === data) write_item("session", KEY, null);
+        const own = read_session("session");
+        if (own && own.user.id === data) {
+            if (own.expires_at !== undefined) void revoke(own.token);
+            write_item("session", KEY, null);
+        }
         catch_up();
     });
+    // No timer runs while the computer sleeps
+    document.addEventListener("visibilitychange", end_if_expired);
 }

@@ -11,6 +11,8 @@ export interface Env {
     CLIENT_SECRET: string;
     /** The origins of the pages that may use this, separated by spaces. */
     PAGE_ORIGINS: string;
+    /** Counts the requests of each address, as configured in wrangler.jsonc. */
+    LIMITER: { limit: (options: { key: string }) => Promise<{ success: boolean }> };
 }
 
 const LONGEST_BODY = 4096;
@@ -130,6 +132,9 @@ async function respond(request: Request, env: Env): Promise<Response> {
         });
     }
     if (request.method !== "POST") return answer(405, { error: "method_not_allowed" }, headers);
+    // GitHub allows the app 2,000 trades an hour, which one sender could use up for everybody else
+    const { success } = await env.LIMITER.limit({ key: request.headers.get("CF-Connecting-IP") ?? "" });
+    if (!success) return answer(429, { error: "too_many_requests" }, headers);
     const fields = await read_fields(request);
     if (!fields) return answer(400, { error: "invalid_request" }, headers);
     try {

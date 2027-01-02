@@ -8,12 +8,13 @@ The worker does that, and nothing else.
 
 ## What the token can do
 
-- It can do what the app may do, in the repositories that the user installed the app on and has access to themselves.
-  Without installing it anywhere, it says who the user is.
+- It can do what the app may do, in the repositories that the app is installed on, by whomever, and that the user has access to themselves, such as those of their organizations.
+  Where it is installed on none of them, it only says who the user is.
 - It expires after 8 hours.
   GitHub also gives a refresh token that is good for six months, which the worker throws away, so that it never gets to a browser.
   Signing in again is a click.
-- Signing out has GitHub forget it.
+- Signing out has GitHub forget it, and those of all other open tabs.
+  If GitHub cannot be told, the page says so.
 
 ## Setup
 
@@ -37,6 +38,8 @@ The worker does that, and nothing else.
 5. **Add the variable `SPECTUS_SIGN_IN_URL`** with that address, and run `Refresh pages`.
 
 The worker is deployed again whenever it changes on `main`.
+After changing any of these secrets or the client ID, run `Deploy sign-in` again, and delete an old client secret only after that.
+
 It answers only pages at `https://{owner}.github.io`.
 For a site at another address, register that as the app's callback URL, and change `origin` in `sign-in.yml`.
 

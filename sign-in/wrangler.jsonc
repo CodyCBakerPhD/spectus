@@ -5,6 +5,8 @@
     "compatibility_date": "2026-12-01",
     "workers_dev": true,
     "preview_urls": false,
+    // From one address, 20 a minute
+    "ratelimits": [{ "name": "LIMITER", "namespace_id": "7301", "simple": { "limit": 20, "period": 60 } }],
     // Its requests carry codes and tokens
     "observability": { "enabled": false },
 }

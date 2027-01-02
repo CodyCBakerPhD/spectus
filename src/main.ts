@@ -900,8 +900,8 @@ document.addEventListener("DOMContentLoaded", () => {
     document.getElementById("theme_toggle_btn")?.addEventListener("click", toggle_theme);
     bind_controls();
     // Not to be asked about a sign-in that is about to be replaced
-    if (!returned || returned === "refused") void init_session();
-    else follow_session();
+    if (returned && "code" in returned) follow_session();
+    else void init_session();
     init_account(returned);
     follow_header_height();
     if (tab === "figure") {

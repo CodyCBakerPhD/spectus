@@ -10,6 +10,8 @@ import { type Kept, read_item, write_item } from "./storage.js";
 declare const __SIGN_IN_URL__: string;
 
 const PENDING_KEY = "spectus.sign_in";
+/** After this long, the worker, and GitHub behind it, are not going to answer. */
+const PATIENCE_MS = 15_000;
 /** What the page made up for one attempt, and where it is to go on. */
 interface Pending {
     state: string;
@@ -19,13 +21,21 @@ interface Pending {
     return_to: string;
 }
 
-/** Somebody who is back from GitHub. */
-export interface Returned {
+/** Where to go on, if that is another page than this one: GitHub sends everybody back to the same. */
+interface Elsewhere {
+    go_on_to: string | null;
+}
+
+/** Somebody who agreed, and is back from GitHub with a code. */
+export interface Agreed extends Elsewhere {
     code: string;
     verifier: string;
     kept: Kept;
-    /** Where to go on, if that is another page than this one: GitHub sends everybody back to the same. */
-    go_on_to: string | null;
+}
+
+/** Somebody who is back without one: `access_denied` if they did not agree, or else what was wrong. */
+export interface Refused extends Elsewhere {
+    refusal: string;
 }
 
 export interface Grant {
@@ -77,14 +87,14 @@ function take_pending(): Pending | null {
 
 /**
  * Takes what GitHub sent somebody back with out of the address, which then is again what it was when they left.  To be
- * called before anything else reads the address.  Returns null if nobody is back from GitHub, whoever wrote the link, and
- * `refused` if they are, but without having agreed.
+ * called before anything else reads the address.  Returns null if nobody is back from GitHub, whoever wrote the link.
  */
-export function take_return(): Returned | "refused" | null {
+export function take_return(): Agreed | Refused | null {
     const parameters = new URLSearchParams(window.location.search);
     const state = parameters.get("state");
     const code = parameters.get("code");
-    if (state === null || (code === null && !parameters.has("error"))) return null;
+    const error = parameters.get("error");
+    if (state === null || (code === null && error === null)) return null;
     const pending = take_pending();
     const is_ours = pending !== null && pending.state === state;
     const return_to = new URL(is_ours ? pending.return_to : window.location.pathname, window.location.origin);
@@ -92,34 +102,39 @@ export function take_return(): Returned | "refused" | null {
     const address = is_elsewhere ? window.location.pathname : return_to.pathname + return_to.search + return_to.hash;
     window.history.replaceState({}, "", address);
     if (!is_ours) return null;
-    if (code === null) return "refused";
     const go_on_to = is_elsewhere && return_to.origin === window.location.origin ? return_to.href : null;
+    if (code === null) return { refusal: error!, go_on_to };
     return { code, verifier: pending.verifier, kept: pending.kept === "local" ? "local" : "session", go_on_to };
 }
 
-async function ask(path: string, fields: Record<string, string>, keepalive = false): Promise<Response> {
+function ask(path: string, fields: Record<string, string>, keepalive = false): Promise<Response> {
     return fetch(`${__SIGN_IN_URL__}${path}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(fields),
         credentials: "omit",
         keepalive,
+        signal: AbortSignal.timeout(PATIENCE_MS),
     });
 }
 
-/** Trades the code somebody is back with for a token; null if that does not work. */
-export async function trade({ code, verifier }: Returned): Promise<Grant | null> {
+/** Trades the code somebody is back with for a token, or says what was wrong. */
+export async function trade({ code, verifier }: Agreed): Promise<Grant | string> {
     try {
         const response = await ask("/token", { code, code_verifier: verifier, redirect_uri: callback_url() });
-        const { access_token: token, expires_in } = (await response.json()) as Record<string, unknown>;
-        if (!response.ok || typeof token !== "string") return null;
+        const { access_token: token, expires_in, error } = (await response.json()) as Record<string, unknown>;
+        if (!response.ok || typeof token !== "string") return typeof error === "string" ? error : "no token";
         return { token, expires_at: typeof expires_in === "number" ? Date.now() + expires_in * 1000 : null };
     } catch {
-        return null;
+        return "no answer";
     }
 }
 
-/** Has GitHub forget a token.  Nothing waits for it, and the page may be left meanwhile. */
-export function revoke(token: string): void {
-    ask("/revoke", { access_token: token }, true).catch(() => {});
+/** Has GitHub forget a token, and says whether it did.  It is asked also if the page is left meanwhile. */
+export async function revoke(token: string): Promise<boolean> {
+    try {
+        return (await ask("/revoke", { access_token: token }, true)).status === 204;
+    } catch {
+        return false;
+    }
 }

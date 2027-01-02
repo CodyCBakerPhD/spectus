@@ -381,6 +381,7 @@ body {
 }
 
 .action-btn[hidden],
+.account-dialog a[hidden],
 .site-github-link[hidden] {
     display: none;
 }

@@ -9,7 +9,7 @@ import {
     SignInError,
     signed_in_user,
 } from "./auth.js";
-import { begin, is_available, type Returned } from "./github-sign-in.js";
+import { type Agreed, begin, is_available, type Refused } from "./github-sign-in.js";
 import type { Kept } from "./storage.js";
 
 const by_id = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -44,11 +44,12 @@ function render(): void {
 }
 
 /** Wires up the button and the dialog, and goes on with signing in whoever is back from GitHub. */
-export function init_account(returned: Returned | "refused" | null): void {
+export function init_account(returned: Agreed | Refused | null): void {
     const dialog = by_id<HTMLDialogElement>("account_dialog");
     const form = by_id<HTMLFormElement>("sign_in_form");
     const token = by_id<HTMLInputElement>("token");
     const problem = by_id("sign_in_problem");
+    const way_out = by_id<HTMLAnchorElement>("problem_link");
     const submit = by_id<HTMLButtonElement>("sign_in_btn");
     const github = by_id<HTMLButtonElement>("github_btn");
     const details = by_id<HTMLDetailsElement>("token_details");
@@ -87,15 +88,23 @@ export function init_account(returned: Returned | "refused" | null): void {
         form.reset();
         stays.checked = false;
         github.disabled = false;
-        problem.textContent = "";
+        say(null);
         submit.disabled = false;
+    }
+
+    /** Says what went wrong, with where to go from there, or takes back what was said before. */
+    function say(text: string | null, link?: { text: string; href: string }): void {
+        problem.textContent = text ?? "";
+        way_out.hidden = !link;
+        way_out.textContent = link?.text ?? "";
+        way_out.href = link?.href ?? "";
     }
     dialog.addEventListener("close", clear);
     window.addEventListener("pagehide", clear);
 
     form.addEventListener("submit", async (event) => {
         event.preventDefault();
-        problem.textContent = "";
+        say(null);
         submit.disabled = true;
         const current = (attempt = new AbortController());
         try {
@@ -105,42 +114,57 @@ export function init_account(returned: Returned | "refused" | null): void {
         } catch (error) {
             if (!(error instanceof SignInError)) throw error;
             if (attempt !== current) return;
-            problem.textContent = error.message;
+            say(error.message);
             submit.disabled = false;
             token.focus();
         }
     });
     github.addEventListener("click", async () => {
-        problem.textContent = "";
+        say(null);
         github.disabled = true;
         const address = await begin(chosen());
         if (address) window.location.assign(address);
         else {
-            problem.textContent = "This browser keeps nothing for the page, which signing in with GitHub needs.";
+            say("This browser keeps nothing for the page, which signing in with GitHub needs.");
             github.disabled = false;
         }
     });
-    by_id("sign_out_btn").addEventListener("click", () => {
-        sign_out();
+    by_id("sign_out_btn").addEventListener("click", async () => {
+        const forgotten = sign_out();
         dialog.close();
+        if (await forgotten) return;
+        open();
+        say("You are signed out, but GitHub could not be told. The token expires within 8 hours.", {
+            text: "Revoke it at GitHub",
+            href: "https://github.com/settings/apps/authorizations",
+        });
     });
     on_session_change(render);
     render();
-    if (returned && returned !== "refused") void finish(returned);
+    if (returned && "code" in returned) void finish(returned);
+    else if (returned?.refusal === "access_denied") {
+        if (returned.go_on_to) window.location.replace(returned.go_on_to);
+    } else if (returned) fail(`GitHub did not allow signing in (${returned.refusal}).`, returned.go_on_to);
+
+    /** Says what went wrong with GitHub, and where the user was before. */
+    function fail(message: string, go_on_to: string | null): void {
+        open();
+        say(message, go_on_to ? { text: "Back to where you were", href: go_on_to } : undefined);
+    }
 
     /** Signs in whoever is back from GitHub, and says so if it does not work. */
-    async function finish(from_github: Returned): Promise<void> {
+    async function finish(agreed: Agreed): Promise<void> {
         const button = by_id<HTMLButtonElement>("account_btn");
-        if (!signed_in_user()) button.textContent = "Signing in…";
+        button.textContent = "Signing in…";
         button.disabled = true;
         try {
-            await sign_in_with_github(from_github);
-            if (from_github.go_on_to) window.location.replace(from_github.go_on_to);
+            await sign_in_with_github(agreed);
+            if (agreed.go_on_to) window.location.replace(agreed.go_on_to);
         } catch (error) {
             if (!(error instanceof SignInError)) throw error;
             render();
-            open();
-            problem.textContent = error.message;
+            // Unless somebody is signed in all the same, from another tab
+            if (!signed_in_user()) fail(error.message, agreed.go_on_to);
         } finally {
             button.disabled = false;
         }

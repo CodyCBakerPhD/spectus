@@ -525,19 +525,105 @@ describe("signing in with GitHub", () => {
     });
 
     it.each([
-        ["refuses the code", answer(400, { error: "bad_verification_code" })],
-        ["cannot be read", () => new Response("<html>")],
+        ["refuses the code", "bad_verification_code", answer(400, { error: "bad_verification_code" })],
+        ["gives no reason", "no token", answer(200, {})],
+        ["cannot be read", "no answer", () => new Response("<html>")],
         [
             "cannot be reached",
+            "no answer",
             () => {
                 throw new TypeError("Failed to fetch");
             },
         ],
-    ])("says so if the worker %s", async (_, respond) => {
+    ])("says so if the worker %s", async (_, reason, respond) => {
         serve(TOKEN_URL, respond);
         await load_page({ url: "/?code=c1&state=s1", sign_in_url: WORKER, kept: pending() });
         expect([account(), dialog().open]).toEqual(["Sign in", true]);
-        expect(problem()).toBe("Signing in with GitHub did not work. Please try again.");
+        expect(problem()).toBe(`Signing in with GitHub did not work (${reason}). Please try again.`);
+        expect(by_id("problem_link").hidden).toBe(true);
+    });
+
+    const revoked = () => sent_to(`${WORKER}/revoke`).map(({ access_token }) => access_token);
+    const given = (token: string, user = OCTOCAT, lasts = 60_000) =>
+        JSON.stringify({ token, user, expires_at: Date.now() + lasts });
+
+    it("has GitHub forget a token that the page did not get to use", async () => {
+        serve(USER, answer(503, {}));
+        await load_page({ url: "/?code=c1&state=s1", sign_in_url: WORKER, kept: pending() });
+        expect(problem()).toBe("GitHub did not say whose token this is (503).");
+        expect(revoked()).toEqual(["ghu_1"]);
+    });
+
+    it("says what GitHub has against it, unless the user just did not agree", async () => {
+        const url = "/?error=application_suspended&error_description=x&state=s1";
+        await load_page({ url, sign_in_url: WORKER, kept: pending() });
+        expect([dialog().open, problem()]).toEqual([true, "GitHub did not allow signing in (application_suspended)."]);
+    });
+
+    it("offers the way back to a preview if it does not work", async () => {
+        serve(TOKEN_URL, answer(400, { error: "bad_verification_code" }));
+        const kept = pending({ return_to: "/spectus/pr-preview/pr-7/?tab=figure" });
+        await load_page({ url: "/spectus/?code=c1&state=s1", sign_in_url: WORKER, kept });
+        const link = by_id<HTMLAnchorElement>("problem_link");
+        expect([link.hidden, link.textContent]).toEqual([false, "Back to where you were"]);
+        expect(link.href).toBe(`${window.location.origin}/spectus/pr-preview/pr-7/?tab=figure`);
+        by_id("account_close_btn").click();
+        expect(link.hidden).toBe(true);
+    });
+
+    it("goes by the lasting sign-in of another tab if its own does not work", async () => {
+        serve(TOKEN_URL, answer(400, { error: "bad_verification_code" }));
+        const kept = { ...pending(), local: { [SESSION_KEY]: given("ghu_other") } };
+        await load_page({ url: "/?code=c1&state=s1", sign_in_url: WORKER, kept });
+        expect([account(), dialog().open]).toEqual(["octocat", false]);
+    });
+
+    it("has GitHub forget the tokens of all tabs when signing out in one", async () => {
+        const kept = { session: { [SESSION_KEY]: given("ghu_a") }, local: { [SESSION_KEY]: given("ghu_b", MONALISA) } };
+        await load_page({ sign_in_url: WORKER, kept });
+        by_id("account_btn").click();
+        by_id("sign_out_btn").click();
+        await settle();
+        expect(revoked().sort()).toEqual(["ghu_a", "ghu_b"]);
+        expect([account(), dialog().open]).toEqual(["Sign in", false]);
+
+        // And what only another one can reach, by that one
+        fetch_mock.mockClear();
+        await load_page({ sign_in_url: WORKER, kept: { session: { [SESSION_KEY]: given("ghu_c") } } });
+        const other = new BroadcastChannel("spectus.signed_out");
+        other.postMessage(OCTOCAT.id);
+        await new Promise((resolve) => setTimeout(resolve, 30));
+        other.close();
+        expect([revoked(), account()]).toEqual([["ghu_c"], "Sign in"]);
+    });
+
+    it("says so if GitHub could not be told to forget a token", async () => {
+        for (const respond of [answer(502, {}), answer(429, {})]) {
+            serve(`${WORKER}/revoke`, respond);
+            await load_page({ sign_in_url: WORKER, kept: { session: { [SESSION_KEY]: given("ghu_a") } } });
+            by_id("account_btn").click();
+            by_id("sign_out_btn").click();
+            await settle();
+            expect([account(), dialog().open]).toEqual(["Sign in", true]);
+            expect(problem()).toMatch(/^You are signed out, but GitHub could not be told/);
+            expect(by_id<HTMLAnchorElement>("problem_link").href).toBe(
+                "https://github.com/settings/apps/authorizations"
+            );
+        }
+    });
+
+    it("ends when the token expires, also with the page open or the computer asleep", async () => {
+        await load_page({ sign_in_url: WORKER, kept: { session: { [SESSION_KEY]: given("ghu_a", OCTOCAT, 200) } } });
+        expect(account()).toBe("octocat");
+        await new Promise((resolve) => setTimeout(resolve, 1400));
+        expect(account()).toBe("Sign in");
+
+        await load_page({ sign_in_url: WORKER, kept: { session: { [SESSION_KEY]: given("ghu_a") } } });
+        document.dispatchEvent(new Event("visibilitychange"));
+        expect(account()).toBe("octocat");
+        vi.spyOn(Date, "now").mockReturnValue(Date.now() + 120_000);
+        document.dispatchEvent(new Event("visibilitychange"));
+        expect(account()).toBe("Sign in");
     });
 
     it("does not go to GitHub where the browser keeps nothing", async () => {

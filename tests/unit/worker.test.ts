@@ -2,7 +2,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import worker, { type Env } from "../../sign-in/worker.js";
 
+const limit = vi.fn(async (_: { key: string }) => ({ success: true }));
 const ENV: Env = {
+    LIMITER: { limit },
     CLIENT_ID: "Iv1.abc",
     CLIENT_SECRET: "the-secret",
     PAGE_ORIGINS: "https://con.github.io http://localhost:5173",
@@ -13,6 +15,7 @@ const github = vi.fn<(address: string, options: RequestInit) => Promise<Response
 
 beforeEach(() => {
     github.mockReset();
+    limit.mockClear();
     vi.stubGlobal("fetch", github);
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -149,6 +152,16 @@ describe("everything else", () => {
             expect(response.status).toBe(403);
             expect(response.headers.has("Access-Control-Allow-Origin")).toBe(false);
         }
+        expect(github).not.toHaveBeenCalled();
+    });
+
+    it("has to wait for whoever asks too often, by where they are", async () => {
+        limit.mockResolvedValueOnce({ success: false });
+        const headers = { Origin: "https://con.github.io", "CF-Connecting-IP": "203.0.113.7" };
+        const response = await ask("/token", { method: "POST", headers, body: JSON.stringify(TRADE) });
+        expect([response.status, await response.json()]).toEqual([429, { error: "too_many_requests" }]);
+        expect(response.headers.get("Access-Control-Allow-Origin")).toBe("https://con.github.io");
+        expect(limit).toHaveBeenCalledExactlyOnceWith({ key: "203.0.113.7" });
         expect(github).not.toHaveBeenCalled();
     });
 
