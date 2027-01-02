@@ -11,7 +11,7 @@
 import { expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
-import { DATA_FILES, MANIFEST } from "../../src/sample-data.js";
+import { DATA_FILES, KEEPALIVE_FILE, MANIFEST } from "../../src/sample-data.js";
 import { source_url } from "../../src/source.js";
 
 // ── Plotly stub ──────────────────────────────────────────────────────────────
@@ -84,6 +84,7 @@ const is_from_source = (url: string) => url.startsWith(`${source_url(SOURCE)}/`)
 function default_routes(): Route[] {
     return [
         [(url) => is_from_source(url) && data_path(url) === "manifest.json", () => ok(JSON.stringify(MANIFEST))],
+        [(url) => is_from_source(url) && data_path(url) === "keepalive.jsonl", () => ok(KEEPALIVE_FILE)],
         [(url) => is_from_source(url) && data_path(url) in DATA_FILES, (url) => ok(DATA_FILES[data_path(url)])],
     ];
 }

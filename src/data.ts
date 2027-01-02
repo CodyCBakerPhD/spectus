@@ -4,10 +4,11 @@
  * They come from the `viewer` branch of a repository like https://github.com/CodyCBakerPhD/spectus-data (see source.ts):
  * one `{owner}/{YYYYMM}.jsonl` per owner and month, and a `manifest.json` that lists the months each repository has
  * records for.  Each line of a file is an object whose only key is the minute the run was created and whose value is the
- * record.  The schemas of both are in that repository.
+ * record.  Where schedules are kept alive, `keepalive.jsonl` holds the newest record of that for each repository, in the
+ * same form.  The schemas are those of https://github.com/CodyCBakerPhD/spectus-scan.
  */
 
-import { read_manifest, read_run } from "./validation.js";
+import { read_keepalive, read_manifest, read_run } from "./validation.js";
 
 /** One workflow run, as recorded by the scan. */
 export interface WorkflowRun {
@@ -40,6 +41,27 @@ export interface WorkflowRun {
     url: string;
 }
 
+/** A workflow that runs on a schedule, which GitHub was told to leave on. */
+export interface ScheduledWorkflow {
+    name: string;
+    path: string;
+    /** Each as its `cron` and, unless that is UTC, its timezone. */
+    schedules: string[];
+    /** When that last worked; null if it never did. */
+    pinged_at: string | null;
+    /** Whether GitHub had turned it off by then. */
+    was_disabled: boolean;
+    /** Why it did not work the last time; null if it did. */
+    error: string | null;
+}
+
+/** The scheduled workflows of one repository, as of when they were last kept alive. */
+export interface KeepaliveRecord {
+    repository: string;
+    checked_at: string;
+    workflows: ScheduledWorkflow[];
+}
+
 export interface Manifest {
     /** Which version of this format the files are in. */
     format: number;
@@ -49,6 +71,8 @@ export interface Manifest {
     repositories: Record<string, string[]>;
     /** In how many parts an owner's file for a month (`owner/YYYYMM`) is, where it is too large for one. */
     parts: Record<string, number>;
+    /** When schedules were last kept alive; null if they are not, and there is no file about it. */
+    keepalive_at: string | null;
 }
 
 /** The version of the format this page reads. */
@@ -75,12 +99,26 @@ export interface ParsedRuns {
 
 /** Reads the records out of the text of a `.jsonl` file, passing over blank lines and ones that make no sense. */
 export function parse_jsonl(text: string): ParsedRuns {
-    const lines = text.split("\n").filter((line) => line.trim());
-    const runs = lines.map(read_line).filter((run) => run !== null);
-    return { runs, unreadable: lines.length - runs.length };
+    const { records: runs, unreadable } = parse_lines(text, read_run);
+    return { runs, unreadable };
 }
 
-function read_line(line: string): WorkflowRun | null {
+export interface ParsedKeepalive {
+    records: KeepaliveRecord[];
+    /** How many lines do not hold a record that can be read. */
+    unreadable: number;
+}
+
+function parse_lines<Kind>(
+    text: string,
+    read: (value: unknown) => Kind | null
+): { records: Kind[]; unreadable: number } {
+    const lines = text.split("\n").filter((line) => line.trim());
+    const records = lines.map((line) => read_line(line, read)).filter((record) => record !== null);
+    return { records, unreadable: lines.length - records.length };
+}
+
+function read_line<Kind>(line: string, read: (value: unknown) => Kind | null): Kind | null {
     let entry: unknown;
     try {
         entry = JSON.parse(line);
@@ -88,7 +126,7 @@ function read_line(line: string): WorkflowRun | null {
         return null;
     }
     const records = typeof entry === "object" && entry !== null ? Object.values(entry) : [];
-    return records.length === 1 ? read_run(records[0]) : null;
+    return records.length === 1 ? read(records[0]) : null;
 }
 
 /** The months (`YYYYMM`, UTC) from the one holding `start` to the one holding `end`, oldest first. */
@@ -107,15 +145,17 @@ export function months_between(start: Date, end: Date): string[] {
     return months;
 }
 
-/**
- * The repositories a selection covers: "all", an owner (every repository of that owner), or one `owner/name`.
- * A selection the manifest does not know covers nothing.
- */
+/** Whether a selection covers a repository: "all", an owner (every repository of that owner), or one `owner/name`. */
+export function covers(selection: string, repository: string): boolean {
+    if (selection === "all") return true;
+    return selection === (selection.includes("/") ? repository : repository.split("/")[0]);
+}
+
+/** The repositories a selection covers.  One the manifest does not know covers nothing. */
 export function select_repositories(manifest: Manifest, selection: string): string[] {
-    const repositories = Object.keys(manifest.repositories).sort((a, b) => a.localeCompare(b));
-    if (selection === "all") return repositories;
-    if (selection.includes("/")) return repositories.filter((repository) => repository === selection);
-    return repositories.filter((repository) => repository.split("/")[0] === selection);
+    return Object.keys(manifest.repositories)
+        .sort((a, b) => a.localeCompare(b))
+        .filter((repository) => covers(selection, repository));
 }
 
 /**
@@ -180,6 +220,11 @@ export class RunLoader {
         const manifest = read_manifest(content, new Date());
         if (manifest?.format !== FORMAT) throw new FormatError(`The manifest is not in format ${FORMAT}`);
         return manifest;
+    }
+
+    /** What was done to keep schedules alive.  There is only such a file if the manifest says when that was. */
+    async keepalive(): Promise<ParsedKeepalive> {
+        return parse_lines(await this.fetch_text("keepalive.jsonl"), read_keepalive);
     }
 
     /** Whether all of the given data files have already been loaded. */

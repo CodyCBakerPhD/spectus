@@ -9,7 +9,7 @@
  * fixed seed, so they are the same on every load.
  */
 
-import { FORMAT, type Manifest, type WorkflowRun } from "./data.js";
+import { FORMAT, type KeepaliveRecord, type Manifest, type WorkflowRun } from "./data.js";
 
 /** When the sample data claims to have been scanned, which is where the page's time window ends. */
 export const GENERATED_AT = "2026-10-17T12:00:00Z";
@@ -261,11 +261,51 @@ function build_files(): Record<string, string> {
 /** The text of each data file, by its path. */
 export const DATA_FILES = build_files();
 
+const PINGED_AT = iso(Date.parse(GENERATED_AT) - 3 * DAY_MS);
+
+/** The schedules above, kept alive three days before; one was off by then, and another is out of reach. */
+const KEEPALIVE: KeepaliveRecord[] = [
+    ...[...new Set(WORKFLOWS.map(({ repository }) => repository))].map((repository) => ({
+        repository,
+        checked_at: PINGED_AT,
+        workflows: WORKFLOWS.filter((workflow) => workflow.repository === repository && workflow.cron).map(
+            ({ name, path, cron, per_day }) => ({
+                name,
+                path: `.github/workflows/${path}`,
+                schedules: cron!.map((minute) => `${minute % 60} ${Math.floor(minute / 60)} * * *`),
+                pinged_at: PINGED_AT,
+                was_disabled: per_day < 1,
+                error: null,
+            })
+        ),
+    })),
+    {
+        repository: "sample-org/archive",
+        checked_at: PINGED_AT,
+        workflows: [
+            {
+                name: "Monthly check",
+                path: ".github/workflows/check.yml",
+                schedules: ["30 6 1 * *", "0 9 * * 1 America/New_York"],
+                pinged_at: iso(Date.parse(PINGED_AT) - 28 * DAY_MS),
+                was_disabled: false,
+                error: "Resource not accessible by personal access token (403)",
+            },
+        ],
+    },
+].filter(({ workflows }) => workflows.length);
+
+/** The text of the file about that. */
+export const KEEPALIVE_FILE = KEEPALIVE.map(
+    (record) => JSON.stringify({ [record.checked_at.slice(0, 16)]: record }) + "\n"
+).join("");
+
 /** The manifest a scan would publish for these files. */
 export const MANIFEST: Manifest = {
     generated_at: GENERATED_AT,
     format: FORMAT,
     parts: {},
+    keepalive_at: PINGED_AT,
     repositories: Object.fromEntries(
         [...new Set(RECORDS.map((run) => run.repository))]
             .sort()
@@ -279,5 +319,6 @@ export const MANIFEST: Manifest = {
 /** Answers a request for a file of the `viewer` branch the way GitHub would, from the sample records. */
 export function sample_response(path: string): Response {
     if (path === "manifest.json") return new Response(JSON.stringify(MANIFEST));
+    if (path === "keepalive.jsonl") return new Response(KEEPALIVE_FILE);
     return path in DATA_FILES ? new Response(DATA_FILES[path]) : new Response("", { status: 404 });
 }

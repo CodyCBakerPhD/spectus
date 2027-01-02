@@ -243,6 +243,18 @@ averaged over those hours, days, or weeks.">i</span>
         <div id="timing_plot" class="plot"></div>
         <div id="timing_table" class="plot-table" style="display:none;"></div>
     </div>
+
+    <div class="ControllerContainer PlotViewControls" id="keepalive">
+        <a href="#keepalive" class="section-anchor" aria-label="Link to this section">#</a>
+        <div class="SubControllerContainer">
+            <span class="radio-label">Keepalive:</span>
+            <span class="info-icon info-icon-wide" data-tooltip="GitHub turns a scheduled workflow off once its repository has had no activity for 60 days. A weekly ping from the data repository starts that time over." tabindex="0" role="img" aria-label="Keepalive: GitHub turns a scheduled workflow off once its repository has had no activity for 60 days. A weekly ping from the data repository starts that time over.">i</span>
+            <span id="keepalive_status"></span>
+        </div>
+    </div>
+    <div class="view-section">
+        <div id="keepalive_table" class="plot-table"></div>
+    </div>
     </div>
     <div class="page-content" data-tab="figure" hidden>
     <div class="settings-page">

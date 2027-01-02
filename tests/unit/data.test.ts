@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import {
+    covers,
     data_files,
     FORMAT,
     FormatError,
@@ -11,11 +12,12 @@ import {
     select_repositories,
     type WorkflowRun,
 } from "../../src/data.js";
-import { DATA_FILES, MANIFEST, RERUN_ID, sample_response } from "../../src/sample-data.js";
+import { DATA_FILES, KEEPALIVE_FILE, MANIFEST, RERUN_ID, sample_response } from "../../src/sample-data.js";
 
 const manifest: Manifest = {
     format: FORMAT,
     parts: { "dandi/202610": 3 },
+    keepalive_at: null,
     generated_at: "2026-10-17T12:00:00Z",
     repositories: {
         "dandi/dandi-cli": ["202609", "202610"],
@@ -52,6 +54,17 @@ describe("parse_jsonl", () => {
         const parsed = Object.values(DATA_FILES).map(parse_jsonl);
         expect(parsed.flatMap(({ runs }) => runs).length).toBeGreaterThan(1000);
         expect(parsed.every(({ unreadable }) => unreadable === 0)).toBe(true);
+    });
+});
+
+describe("covers", () => {
+    it("is for everything, for an owner, or for one repository", () => {
+        const covered = (selection: string) =>
+            ["con/spectus", "con/duct", "conda/con"].map((name) => covers(selection, name));
+        expect(covered("all")).toEqual([true, true, true]);
+        expect(covered("con")).toEqual([true, true, false]);
+        expect(covered("con/duct")).toEqual([false, true, false]);
+        expect(covered("")).toEqual([false, false, false]);
     });
 });
 
@@ -125,6 +138,14 @@ describe("RunLoader", () => {
 
     it("loads the manifest", async () => {
         expect(await new RunLoader(respond).manifest()).toEqual(MANIFEST);
+    });
+
+    it("loads what was done to keep schedules alive, without the lines that make no sense", async () => {
+        const { records, unreadable } = await new RunLoader(respond).keepalive();
+        expect(records.map(({ repository }) => repository)).toContain("sample-org/archive");
+        expect(unreadable).toBe(0);
+        const broken = new RunLoader(async () => new Response(`${KEEPALIVE_FILE}{}\n{"a":{"repository":"x"}}\n`));
+        expect(await broken.keepalive()).toEqual({ records, unreadable: 2 });
     });
 
     it("reports a manifest that failed to load", async () => {

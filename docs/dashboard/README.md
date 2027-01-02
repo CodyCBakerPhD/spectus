@@ -16,7 +16,8 @@ It shows, for every configured repository or for one owner or repository at a ti
 - each workflow's latest run, with its success rate and median duration, failing workflows first;
 - a grid of whether each repository (or, for one repository, each workflow) passed each day or week, in red as soon as any run failed;
 - the spread of each workflow's run durations (or as a table);
-- how many jobs there are at once over the course of an hour, a day, or a week, in a lane per organization, repository, or workflow, to find better times for scheduled ones (or, as a table, when each workflow is due, how late it is triggered, and how long it waits to start).
+- how many jobs there are at once over the course of an hour, a day, or a week, in a lane per organization, repository, or workflow, to find better times for scheduled ones (or, as a table, when each workflow is due, how late it is triggered, and how long it waits to start);
+- when each scheduled workflow was last pinged to keep GitHub from turning it off, and whether that worked.
 
 Every setting is kept in the URL, so a view can be linked to.
 
@@ -32,6 +33,13 @@ A mark above the bars is when a workflow's `cron` is due, and hovering over a sl
 The table lists each workflow's schedules as of its newest run.
 A run is triggered late by the time from when it was due to when GitHub created it, and waits from then until its first job starts.
 "Org jobs alongside" is how many jobs of other runs of the same organization are in progress during one of the workflow's own, on average, whichever repositories and events are selected.
+
+### Keepalive
+
+GitHub turns a scheduled workflow off once its public repository has had no activity for 60 days.
+A data repository that is [set up for it](https://github.com/CodyCBakerPhD/spectus-scan/blob/main/docs/keepalive.md) pings them all once a week, which starts that time over.
+The section shows the last ping of each workflow, whatever the period, for the repositories that the token of the data repository can push to, scanned or not.
+Its line turns red once a ping has failed, or there was none for two weeks.
 
 ## The `con/figure` tab
 
