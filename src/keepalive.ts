@@ -7,28 +7,40 @@ import { covers, type KeepaliveRecord, type ScheduledWorkflow } from "./data.js"
 import { escape_html, format_count, format_relative, format_timestamp } from "./format.js";
 import { badge, render_sortable_table, type TableColumn, workflow_link } from "./tables.js";
 
-/** Pings are a week apart, and tried again a day after one that did not work, so by then something is wrong. */
+/** Pings are a week apart, so without one for this long, a workflow is not kept alive any more, whatever the reason. */
 const OVERDUE_MS = 14 * 86400000;
+
+/** How a workflow is doing, the worst first. */
+const STATES = ["failed", "overdue", "turned_on", "pinged"] as const;
+type State = (typeof STATES)[number];
 
 export interface KeptWorkflow extends ScheduledWorkflow {
     repository: string;
 }
 
-/** The scheduled workflows of a selection: those that could not be pinged first, then by name. */
-export function kept_workflows(records: KeepaliveRecord[], selection: string): KeptWorkflow[] {
+const last_ping = (workflow: KeptWorkflow): number | null =>
+    workflow.pinged_at === null ? null : Date.parse(workflow.pinged_at);
+
+function state_of(workflow: KeptWorkflow, now: Date): State {
+    if (workflow.error !== null) return "failed";
+    const pinged = last_ping(workflow);
+    if (pinged === null || now.getTime() - pinged > OVERDUE_MS) return "overdue";
+    return workflow.was_disabled ? "turned_on" : "pinged";
+}
+
+/** The scheduled workflows of a selection: those that are not kept alive any more first, then by name. */
+export function kept_workflows(records: KeepaliveRecord[], selection: string, now: Date): KeptWorkflow[] {
+    const is_well = (workflow: KeptWorkflow) => STATES.indexOf(state_of(workflow, now)) > STATES.indexOf("overdue");
     return records
         .filter(({ repository }) => covers(selection, repository))
         .flatMap(({ repository, workflows }) => workflows.map((workflow) => ({ ...workflow, repository })))
         .sort(
             (a, b) =>
-                Number(b.error !== null) - Number(a.error !== null) ||
+                Number(is_well(a)) - Number(is_well(b)) ||
                 a.repository.localeCompare(b.repository) ||
                 a.name.localeCompare(b.name)
         );
 }
-
-const last_ping = (workflow: KeptWorkflow): number | null =>
-    workflow.pinged_at === null ? null : Date.parse(workflow.pinged_at);
 
 /** Something to say, and whether it is that something is wrong. */
 export interface Remark {
@@ -36,23 +48,24 @@ export interface Remark {
     is_problem: boolean;
 }
 
-/** What there is to say about them all: how many there are, when one was last pinged, and how many could not be. */
+/** What there is to say about them all: how many there are, when one was last pinged, and how many are not well. */
 export function summarize_keepalive(workflows: KeptWorkflow[], now: Date): Remark[] {
     const plural = (count: number, one: string, more: string) => `${format_count(count)} ${count === 1 ? one : more}`;
     const repositories = new Set(workflows.map(({ repository }) => repository)).size;
-    const failed = workflows.filter(({ error }) => error !== null).length;
-    const pings = workflows.map(last_ping).filter((ping) => ping !== null);
-    const newest = pings.length ? Math.max(...pings) : null;
+    const newest = workflows.map(last_ping).reduce<number | null>((a, b) => (a === null || (b ?? a) > a ? b : a), null);
+    const count_of = (state: State) => workflows.filter((workflow) => state_of(workflow, now) === state).length;
     return [
         {
             text: `${plural(workflows.length, "workflow", "workflows")} in ${plural(repositories, "repository", "repositories")}`,
             is_problem: false,
         },
-        {
-            text: newest === null ? "never pinged" : `last pinged ${format_relative(new Date(newest), now)}`,
-            is_problem: newest === null || now.getTime() - newest > OVERDUE_MS,
-        },
-        ...(failed ? [{ text: `${format_count(failed)} failed`, is_problem: true }] : []),
+        newest === null
+            ? { text: "never pinged", is_problem: true }
+            : { text: `last pinged ${format_relative(new Date(newest), now)}`, is_problem: false },
+        ...(["failed", "overdue"] as const).flatMap((state) => {
+            const count = count_of(state);
+            return count ? [{ text: `${format_count(count)} ${state}`, is_problem: true }] : [];
+        }),
     ];
 }
 
@@ -68,10 +81,13 @@ export function render_remarks(container: HTMLElement, remarks: Remark[]): void 
     );
 }
 
-function render_result({ error, was_disabled }: KeptWorkflow): string {
-    if (error === null) return badge("succeeded", was_disabled ? "Turned back on" : "Pinged");
-    const label = badge("failed", was_disabled ? "Still off" : "Failed");
-    return `${label}<div class="keepalive-error">${escape_html(error)}</div>`;
+function render_state(workflow: KeptWorkflow, now: Date): string {
+    const state = state_of(workflow, now);
+    if (state === "pinged") return badge("succeeded", "Pinged");
+    if (state === "turned_on") return badge("succeeded", "Turned back on");
+    if (state === "overdue") return badge("failed", "Overdue");
+    const label = badge("failed", workflow.was_disabled ? "Still off" : "Failed");
+    return `${label}<div class="keepalive-error">${escape_html(workflow.error!)}</div>`;
 }
 
 /** Shows when each workflow was last pinged.  Made-up ones are not linked to. */
@@ -104,8 +120,8 @@ export function render_keepalive_table(
         },
         {
             label: "Result",
-            sort_value: (row) => (row.error !== null ? 2 : row.was_disabled ? 1 : 0),
-            render: render_result,
+            sort_value: (row) => STATES.length - STATES.indexOf(state_of(row, now)),
+            render: (row) => render_state(row, now),
             align_left: true,
         },
         {

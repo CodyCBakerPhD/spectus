@@ -108,7 +108,8 @@ const KEPT = kept_workflows(
     KEEPALIVE_FILE.trim()
         .split("\n")
         .flatMap((line) => Object.values(JSON.parse(line))),
-    "all"
+    "all",
+    END
 );
 
 function renderKeepaliveTable(theme) {

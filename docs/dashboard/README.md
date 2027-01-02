@@ -39,7 +39,7 @@ A run is triggered late by the time from when it was due to when GitHub created 
 GitHub turns a scheduled workflow off once its public repository has had no activity for 60 days.
 A data repository that is [set up for it](https://github.com/CodyCBakerPhD/spectus-scan/blob/main/docs/keepalive.md) pings them all once a week, which starts that time over.
 The section shows the last ping of each workflow, whatever the period, for the repositories that the token of the data repository can push to, scanned or not.
-Its line turns red once a ping has failed, or there was none for two weeks.
+A workflow is red if its last ping failed, or was more than two weeks ago, which is the case for one that the token does not reach any more.
 
 ## The `con/figure` tab
 

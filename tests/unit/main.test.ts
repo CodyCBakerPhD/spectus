@@ -794,13 +794,16 @@ describe("keepalive", () => {
     const rows = () => Array.from(table().querySelectorAll("tbody tr"), (row) => row.textContent);
     const is_problem = () => status().querySelector(".is-problem") !== null;
 
+    // The sample records are of 2026, and so long overdue, except where they are asked for as such
     it("shows the last ping of every scheduled workflow, whatever the period", async () => {
         await load_page({ url: "/?period=7" });
-        expect(status().textContent).toMatch(/^6 workflows in 5 repositories, last pinged .+ ago, 1 failed$/);
+        expect(status().textContent).toMatch(
+            /^6 workflows in 5 repositories, last pinged .+ ago, 1 failed, 5 overdue$/
+        );
         expect(is_problem()).toBe(true);
         expect(rows()).toHaveLength(6);
-        expect(rows()[0]).toMatch(/^sample-org\/archiveMonthly check.+FailedResource not accessible/);
-        expect(table().querySelector("a")!.href).toBe(
+        expect(rows().join("\n")).toMatch(/^sample-org\/archiveMonthly check.+FailedResource not accessible/m);
+        expect(Array.from(table().querySelectorAll("a"), (link) => link.href)).toContain(
             "https://github.com/sample-org/archive/actions/workflows/check.yml"
         );
         choose("period", "90");
@@ -816,19 +819,27 @@ describe("keepalive", () => {
         expect(status().textContent).toMatch(/^3 workflows in 2 repositories, last pinged/);
         change("repository_selector", "sample-org/schema");
         await settle();
-        expect([status().textContent, table().hidden, is_problem()]).toEqual(["No scheduled workflows", true, false]);
+        expect([status().textContent, table().hidden, is_problem()]).toEqual([
+            "No schedules are kept alive",
+            true,
+            false,
+        ]);
     });
 
     it("links nowhere, and counts from when they were made up, for the sample records", async () => {
         await load_page({ url: "/?test&sample_data=true" });
-        expect(status().textContent).toContain("last pinged 3 days ago");
+        expect(status().textContent).toBe("6 workflows in 5 repositories, last pinged 3 days ago, 1 failed");
         expect(table().querySelector("a")).toBeNull();
     });
 
     it("says where to set it up if it is not", async () => {
         serve("manifest.json", JSON.stringify({ ...MANIFEST, keepalive_at: undefined }));
         await load_page();
-        expect([status().textContent, table().hidden, is_problem()]).toEqual(["Off. Set up", true, false]);
+        expect([status().textContent, table().hidden, is_problem()]).toEqual([
+            "No schedules are kept alive. Set up",
+            true,
+            false,
+        ]);
         expect(status().querySelector("a")!.href).toMatch(/spectus-scan\/blob\/main\/docs\/keepalive\.md$/);
         expect(fetched_urls().some((url) => url.endsWith("/keepalive.jsonl"))).toBe(false);
     });
@@ -843,17 +854,32 @@ describe("keepalive", () => {
         expect([status().textContent, is_problem()]).toEqual(["1 could not be read", true]);
         serve("keepalive.jsonl", `${KEEPALIVE_FILE}{}\n`);
         await load_page();
-        expect(status().textContent).toMatch(/, 1 failed, 1 could not be read$/);
+        expect(status().textContent).toMatch(/ overdue, 1 could not be read$/);
     });
 
-    it("waits for nothing else, and nothing else for it", async () => {
-        const release = hold(/keepalive\.jsonl$/);
+    it("is asked for again with the next selection if it could not be loaded", async () => {
+        serve("keepalive.jsonl", not_found);
         await load_page();
+        serve("keepalive.jsonl", KEEPALIVE_FILE);
+        change("repository_selector", "sample-lab");
+        await settle();
+        expect(rows()).toHaveLength(3);
+        change("repository_selector", "all");
+        await settle();
+        expect(fetched_urls().filter((url) => url.endsWith("/keepalive.jsonl"))).toHaveLength(2);
+    });
+
+    it("waits for nothing else, and nothing else for it but a link to a section", async () => {
+        const release = hold(/keepalive\.jsonl$/);
+        await load_page({ url: "/#keepalive" });
+        expect(scrolled_to).toHaveBeenCalledTimes(1);
         expect([status().textContent, table().hidden]).toEqual(["Loading…", true]);
         expect(totals()[0][1]).not.toBe("—");
         release();
         await settle();
         expect(rows()).toHaveLength(6);
+        // The page has grown since
+        expect(scrolled_to).toHaveBeenCalledTimes(2);
     });
 
     it("is not known where there are no records", async () => {

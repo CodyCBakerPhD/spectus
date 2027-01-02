@@ -1265,6 +1265,7 @@ input[type="password"]:focus {
 
 /* Why a ping did not work, which can be long */
 .keepalive-error {
+    min-width: 24ch;
     max-width: 42ch;
     margin-top: 2px;
     font-size: 0.9em;

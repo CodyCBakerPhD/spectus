@@ -145,6 +145,7 @@ let load_error: string | null = null;
 /** What was done to keep schedules alive; null while that is not known, or if it cannot be loaded. */
 let keepalive: ParsedKeepalive | null = null;
 let keepalive_failed = false;
+let keepalive_loaded: Promise<void> = Promise.resolve();
 /** Which part of the current selection failed to load, if only a part did. */
 let missing_data: string | null = null;
 /** The runs of the current selection and period, before the event filter; null until loaded. */
@@ -497,8 +498,8 @@ async function load(is_superseded: () => boolean): Promise<void> {
         if (is_superseded()) return;
         manifest = loaded;
         populate_repositories(manifest);
-        void load_keepalive(manifest, loader);
-    }
+        keepalive_loaded = load_keepalive(manifest, loader);
+    } else if (keepalive_failed) keepalive_loaded = load_keepalive(manifest, loader);
     const { start, end } = window_of(manifest);
     const repositories = select_repositories(manifest, state.repository);
     const paths = data_files(manifest, repositories, months_between(start, end));
@@ -843,7 +844,7 @@ function render_keepalive() {
     const table = document.getElementById("keepalive_table");
     if (!status || !table) return;
     const now = moment_of(manifest);
-    const workflows = keepalive ? kept_workflows(keepalive.records, state.repository) : [];
+    const workflows = keepalive ? kept_workflows(keepalive.records, state.repository, now) : [];
     table.hidden = workflows.length === 0;
     const unreadable = keepalive?.unreadable ?? 0;
     const problems = [
@@ -854,14 +855,17 @@ function render_keepalive() {
         const remarks = workflows.length ? summarize_keepalive(workflows, now) : [];
         render_remarks(status, [...remarks, ...problems]);
         render_keepalive_table(table, workflows, { now, has_links: !injection?.sample_data });
-    } else if (manifest && !manifest.keepalive_at) {
+    } else if (manifest && (keepalive || !manifest.keepalive_at)) {
+        // There may be schedules that are not
+        status.textContent = "No schedules are kept alive";
+        if (manifest.keepalive_at) return;
         const link = document.createElement("a");
         link.href = KEEPALIVE_GUIDE;
         link.target = "_blank";
         link.rel = "noopener";
         link.textContent = "Set up";
-        status.replaceChildren("Off. ", link);
-    } else status.textContent = keepalive ? "No scheduled workflows" : load_error ? "—" : "Loading…";
+        status.append(". ", link);
+    } else status.textContent = load_error ? "—" : "Loading…";
 }
 
 /** What the line under the totals says: what went wrong, or how recent the records are. */
@@ -943,8 +947,13 @@ function follow_hash_when_loaded(loaded: Promise<void>) {
         window.addEventListener(type, note, { once: true, passive: true });
     }
     const section = document.getElementById(window.location.hash.slice(1));
-    void loaded.then(() => {
+    const scroll = () => {
         if (section && !has_moved) section.scrollIntoView();
+    };
+    void loaded.then(() => {
+        scroll();
+        // And again once the last section is there, which may take longer
+        if (manifest?.keepalive_at && !keepalive && !keepalive_failed) void keepalive_loaded.then(scroll);
     });
 }
 

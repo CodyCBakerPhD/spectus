@@ -36,7 +36,7 @@ const RECORDS = [
 
 describe("kept_workflows", () => {
     const names = (selection: string) =>
-        kept_workflows(RECORDS, selection).map(({ repository, name }) => `${repository} ${name}`);
+        kept_workflows(RECORDS, selection, NOW).map(({ repository, name }) => `${repository} ${name}`);
 
     it("has those that could not be pinged first, then goes by name", () => {
         expect(names("all")).toEqual([
@@ -64,11 +64,11 @@ describe("summarize_keepalive", () => {
         return container.textContent;
     };
     const summarize = (...workflows: ScheduledWorkflow[]) =>
-        line(kept_workflows([record("con/duct", ...workflows)], "all"));
+        line(kept_workflows([record("con/duct", ...workflows)], "all", NOW));
 
     it("counts them, and says when one was last pinged", () => {
         expect(summarize(PINGED)).toBe("1 workflow in 1 repository, last pinged 3 days ago");
-        expect(line(kept_workflows(RECORDS, "all"))).toBe(
+        expect(line(kept_workflows(RECORDS, "all", NOW))).toBe(
             "5 workflows in 3 repositories, last pinged 3 days ago, [1 failed]"
         );
     });
@@ -76,8 +76,26 @@ describe("summarize_keepalive", () => {
     it("takes it for a problem if there was no ping for two weeks, or never one", () => {
         const on = (pinged_at: string | null) => summarize({ ...PINGED, pinged_at });
         expect(on("2026-12-28T12:00:00Z")).toBe("1 workflow in 1 repository, last pinged 13 days ago");
-        expect(on("2026-12-26T12:00:00Z")).toBe("1 workflow in 1 repository, [last pinged 15 days ago]");
-        expect(on(null)).toBe("1 workflow in 1 repository, [never pinged]");
+        expect(on("2026-12-26T12:00:00Z")).toBe("1 workflow in 1 repository, last pinged 15 days ago, [1 overdue]");
+        expect(on(null)).toBe("1 workflow in 1 repository, [never pinged], [1 overdue]");
+    });
+
+    it("does not let one that was pinged speak for another that is not any more", () => {
+        const lost = { ...PINGED, name: "Lost", pinged_at: "2026-11-20T12:00:00Z" };
+        const failed = { ...FAILED, pinged_at: "2026-11-20T12:00:00Z" };
+        const workflows = kept_workflows([record("con/duct", PINGED, lost, failed)], "all", NOW);
+        expect(workflows.map(({ name }) => name)).toEqual(["Lost", "Update", "Tests"]);
+        expect(line(workflows)).toBe("3 workflows in 1 repository, last pinged 3 days ago, [1 failed], [1 overdue]");
+        const container = document.createElement("div");
+        render_keepalive_table(container, workflows, { now: NOW, has_links: false });
+        expect(container.querySelector("tbody tr .outcome-failed")!.textContent).toBe("Overdue");
+    });
+
+    it("copes with very many", () => {
+        const many = Array.from({ length: 200000 }, () => PINGED);
+        expect(line(kept_workflows([{ ...record("con/duct"), workflows: many }], "all", NOW))).toContain(
+            "200,000 workflows"
+        );
     });
 });
 
@@ -98,7 +116,7 @@ describe("render_keepalive_table", () => {
             was_disabled: true,
             schedules: ["0 0 * * *", "0 9 * * 1 Asia/Tokyo"],
         };
-        const workflows = kept_workflows([...RECORDS, record("con/wtf", never)], "con");
+        const workflows = kept_workflows([...RECORDS, record("con/wtf", never)], "con", NOW);
         render_keepalive_table(container, workflows, { now: NOW, has_links: true });
         expect(rows()).toEqual([
             ["con/duct", "Update", "1 month ago", "Failed<b>Forbidden</b> (403)", "17 12 * * 1"],
@@ -115,11 +133,11 @@ describe("render_keepalive_table", () => {
     });
 
     it("leads nowhere if it is made up, or the path is not that of a workflow", () => {
-        render_keepalive_table(container, kept_workflows(RECORDS, "all"), { now: NOW, has_links: false });
+        render_keepalive_table(container, kept_workflows(RECORDS, "all", NOW), { now: NOW, has_links: false });
         expect(container.querySelector("a")).toBeNull();
         const elsewhere = ["../../login", ".github/workflows/../../x.yml", ".github/workflows/a.yml?x", ""];
         const workflows = elsewhere.map((path) => ({ ...PINGED, path }));
-        render_keepalive_table(container, kept_workflows([record("con/duct", ...workflows)], "all"), {
+        render_keepalive_table(container, kept_workflows([record("con/duct", ...workflows)], "all", NOW), {
             now: NOW,
             has_links: true,
         });
@@ -127,7 +145,11 @@ describe("render_keepalive_table", () => {
     });
 
     it("sorts by the last ping, with those that never had one at the end", () => {
-        const workflows = kept_workflows([record("con/duct", PINGED, FAILED, { ...FAILED, pinged_at: null })], "all");
+        const workflows = kept_workflows(
+            [record("con/duct", PINGED, FAILED, { ...FAILED, pinged_at: null })],
+            "all",
+            NOW
+        );
         render_keepalive_table(container, workflows, { now: NOW, has_links: false });
         container.querySelector<HTMLElement>('th[data-column="2"]')!.click();
         expect(rows().map((row) => row[2])).toEqual(["3 days ago", "1 month ago", "Never"]);
