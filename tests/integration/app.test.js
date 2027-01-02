@@ -242,7 +242,8 @@ test.describe("Spectus workflow runs page", () => {
         await page.locator(".no-source a").click();
         await page.locator("#token").fill("ghp_made_up");
         await expect(page.locator("#token_status")).toHaveText("Username: octocat");
-        await page.locator("#source_offers button").click();
+        await page.locator("#source").click();
+        await page.getByRole("option", { name: "octocat/conspectus-data" }).click();
         await expect(page.locator("#source_status")).toHaveText(
             "Records of 5 repositories, last scanned 30 minutes ago"
         );

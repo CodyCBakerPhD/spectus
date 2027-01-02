@@ -3,8 +3,10 @@ import {
     expectModeBarClearOfTitles,
     expectNoHorizontalOverflow,
     expectPlotsRendered,
+    fixClock,
     mockVersion,
     SAMPLE_PAGE,
+    setupDataMocks,
     waitForPlotsToRender,
 } from "../fixtures/page-mocks.js";
 
@@ -55,19 +57,28 @@ test.describe("Spectus Workflow Runs Page", () => {
                 await page.addInitScript((theme) => {
                     localStorage.setItem("theme", theme);
                 }, theme);
+                await setupDataMocks(page);
+                await fixClock(page);
+                const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+                await page.route("https://api.github.com/**", (route) =>
+                    route.fulfill({
+                        headers: cors,
+                        json: /\/user$/.test(route.request().url()) ? { login: "octocat" } : [],
+                    })
+                );
                 await page.goto("/?tab=figure");
                 await expect(page.locator("#source")).toBeVisible();
                 await mockVersion(page);
                 await expectNoHorizontalOverflow(page);
                 await takeSnapshot(page, "con/figure", testInfo);
-                const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
-                await page.route("https://api.github.com/user", (route) =>
-                    route.fulfill({ headers: cors, json: { login: "octocat" } })
-                );
                 await page.locator("#token").fill("made_up");
                 await expect(page.locator("#token_status")).toHaveText("Username: octocat");
                 await expectNoHorizontalOverflow(page);
-                await takeSnapshot(page, "con/figure with a token", testInfo);
+                await expect(page.locator("#source")).toHaveAttribute("placeholder", "octocat/conspectus-data");
+                await page.locator("#source").click();
+                await page.keyboard.press("ArrowDown");
+                await expect(page.getByRole("option")).toHaveCount(1);
+                await takeSnapshot(page, "con/figure with a token and a suggestion", testInfo);
             });
         }
     }

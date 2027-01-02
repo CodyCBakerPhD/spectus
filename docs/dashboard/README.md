@@ -39,8 +39,9 @@ It holds the settings, in the style of those of [Neurosift](https://github.com/f
 The browser keeps each as it is entered, and forgets it once the field is emptied.
 
 - **Data repository** is where the records come from, as described [below](#data).
+  The field suggests what is found to hold records: what is typed, and, with a token, its owner's public repositories with "spectus" in their name.
 - **GitHub** takes a personal access token, which the page sends to GitHub alone.
-  So far, it is only used to show whose it is, which needs no permission.
+  So far, it is only used to show whose it is and to find their data repository, which needs no permission.
   It is meant for what the page is to do on behalf of its user, first of all to change what their data repository scans.
 - **Other hosts** lists those that are yet to be supported, such as GitLab, each with a link to ask for it in an issue of [con/spectus](https://github.com/con/spectus/issues).
   One that is to be supported gets a card like that of GitHub.
@@ -63,7 +64,7 @@ Which repository is up to whoever looks at the page, who says so on the [`con/fi
 The browser remembers it from then on.
 Before that, the page asks for nothing and shows nothing.
 The address of the actions tab always names the repository, so that whoever it is sent to sees the same.
-That tab also leads to where GitHub makes one from the template, and suggests the `conspectus-data` of whoever entered a token.
+That tab also leads to where GitHub makes one from the template.
 A link with `?source=` shows another repository without changing what is remembered.
 
 [spectus-template](https://github.com/CodyCBakerPhD/spectus-template) is what such a repository is made from, and describes how it is set up.

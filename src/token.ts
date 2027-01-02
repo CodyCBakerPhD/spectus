@@ -16,6 +16,9 @@ const PATIENCE_MS = 15_000;
 /** What is wrong with a token, in words for its user. */
 export class TokenError extends Error {}
 
+/** Whether some text is a token by the looks of it, wherever it was entered. */
+export const looks_like_token = (text: string): boolean => /^(github_pat_|gh[oprsu]_)/.test(text.trim());
+
 /** Whether some text could be a token, and so may be sent to GitHub. */
 export const is_token = (text: string): boolean => TOKEN.test(text);
 
@@ -30,15 +33,19 @@ export function save_token(token: string): void {
     write_item(TOKEN_KEY, token || null);
 }
 
+function ask_github(path: string, token: string, called_off: AbortSignal): Promise<Response> {
+    return fetch(`https://api.github.com${path}`, {
+        headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}` },
+        cache: "no-store",
+        signal: AbortSignal.any([called_off, AbortSignal.timeout(PATIENCE_MS)]),
+    });
+}
+
 /** Asks GitHub whose token this is, which takes no permission. */
 export async function token_owner(token: string, called_off: AbortSignal): Promise<string> {
     let response: Response;
     try {
-        response = await fetch("https://api.github.com/user", {
-            headers: { Accept: "application/vnd.github+json", Authorization: `Bearer ${token}` },
-            cache: "no-store",
-            signal: AbortSignal.any([called_off, AbortSignal.timeout(PATIENCE_MS)]),
-        });
+        response = await ask_github("/user", token, called_off);
     } catch {
         throw new TokenError("GitHub could not be reached to check this token.");
     }
@@ -48,4 +55,16 @@ export async function token_owner(token: string, called_off: AbortSignal): Promi
         throw new TokenError(`GitHub did not say whose token this is (${response.status}).`);
     }
     return login;
+}
+
+/** The names of somebody's public repositories, the hundred that were pushed to last; none if GitHub does not say. */
+export async function public_repositories(owner: string, token: string, called_off: AbortSignal): Promise<string[]> {
+    try {
+        const response = await ask_github(`/users/${owner}/repos?sort=pushed&per_page=100`, token, called_off);
+        const repositories: unknown = response.ok ? await response.json() : [];
+        if (!Array.isArray(repositories)) return [];
+        return repositories.map((each) => each?.name).filter((name) => typeof name === "string");
+    } catch {
+        return [];
+    }
 }

@@ -7,13 +7,14 @@
 
 import { FormatError, ResponseError } from "./data.js";
 import { read_item, write_item } from "./storage.js";
+import { looks_like_token } from "./token.js";
 
 /** What such a repository is called unless it is said otherwise, so that its owner is enough to name it. */
 const USUAL_NAME = "conspectus-data";
 const BRANCH = "refs/heads/viewer";
-const SAVED_KEY = "spectus.data_repository";
+export const SOURCE_KEY = "spectus.data_repository";
 
-const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9_-]*\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
+const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9_-]{0,38}\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
 
 /** The `owner/name` of the repository some text refers to: that itself, its address, or its owner; null if none. */
 export function parse_source(text: string): string | null {
@@ -23,8 +24,11 @@ export function parse_source(text: string): string | null {
         .replace(/\/$/, "")
         .replace(/\.git$/, "");
     const repository = name.includes("/") ? name : `${name}/${USUAL_NAME}`;
-    return REPOSITORY.test(repository) ? repository : null;
+    return REPOSITORY.test(repository) && !looks_like_token(repository) ? repository : null;
 }
+
+/** Whether two names are those of the same repository, for which GitHub does not go by the case. */
+export const is_same_source = (one: string, other: string): boolean => one.toLowerCase() === other.toLowerCase();
 
 /** The address below which the files of a repository's `viewer` branch are. */
 export function source_url(repository: string): string {
@@ -33,12 +37,12 @@ export function source_url(repository: string): string {
 
 /** The repository that was saved on the con/figure tab, or an empty string if there is none. */
 export function saved_source(): string {
-    return parse_source(read_item(SAVED_KEY) ?? "") ?? "";
+    return parse_source(read_item(SOURCE_KEY) ?? "") ?? "";
 }
 
 /** Saves a repository for every later visit, or forgets the one that was if it is an empty string. */
 export function save_source(repository: string): void {
-    write_item(SAVED_KEY, repository || null);
+    write_item(SOURCE_KEY, repository || null);
 }
 
 /** Where GitHub makes somebody's data repository from the template, with everything filled in. */
@@ -68,8 +72,9 @@ export function new_token_url(repository: string | null): string {
     return `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams(fields)}`;
 }
 
-/** What to say about some text that names no repository. */
+/** What to say about some text that names no repository.  A token is not repeated. */
 export function not_a_source(text: string): string {
+    if (looks_like_token(text)) return "That is a token, not the name of a GitHub repository.";
     return `"${text}" is not the name of a GitHub repository.`;
 }
 

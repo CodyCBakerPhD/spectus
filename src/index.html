@@ -251,11 +251,13 @@ averaged over those hours, days, or weeks.">i</span>
             <h2 id="source_title">Data repository</h2>
             <div class="settings-field">
                 <label for="source">Repository</label>
-                <input type="text" id="source" spellcheck="false" autocomplete="off" aria-describedby="source_help" />
+                <div class="settings-suggesting">
+                    <input type="text" id="source" spellcheck="false" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="source_suggestions" aria-describedby="source_help" />
+                    <ul id="source_suggestions" class="suggestions" role="listbox" aria-label="Data repositories" hidden></ul>
+                </div>
                 <p id="source_help" class="settings-help">The GitHub repository that holds your records, or its owner. <a id="new_source_link" target="_blank" rel="noopener">Create one</a></p>
                 <p id="source_status" class="settings-status" role="status"></p>
                 <p id="source_notice" class="settings-status"></p>
-                <div id="source_offers" class="settings-offers"></div>
             </div>
         </section>
         <section class="settings-card" aria-labelledby="token_title">

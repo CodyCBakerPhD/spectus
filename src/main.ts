@@ -52,7 +52,7 @@ import {
 } from "./tables.js";
 import type { WorkflowRun } from "./data.js";
 import { type Lanes, run_timing, type Span, workflow_timings, type WorkflowTiming } from "./timing.js";
-import { describe_failure, not_a_source, parse_source, saved_source, source_url } from "./source.js";
+import { describe_failure, is_same_source, not_a_source, parse_source, saved_source, source_url } from "./source.js";
 import { read_item, write_item } from "./storage.js";
 import { link_tabs, open_tab } from "./tabs.js";
 import { read_test_injection } from "./test-injection.js";
@@ -303,7 +303,8 @@ function push_url() {
 /** Has the tabs carry along the source of the address, unless it is the one that is saved, as they go by that anyway. */
 function refresh_tab_links() {
     const params = new URLSearchParams(window.location.search);
-    if (parse_source(params.get(URL_PARAMS.source) ?? "") === saved_source()) params.delete(URL_PARAMS.source);
+    const named = parse_source(params.get(URL_PARAMS.source) ?? "");
+    if (named && is_same_source(named, saved_source())) params.delete(URL_PARAMS.source);
     link_tabs(params.toString().replace(/=(?=&|$)/g, ""));
 }
 
@@ -831,13 +832,14 @@ function use_saved_source(repository: string) {
     refresh_tab_links();
 }
 
-/** Shows what was saved since, when the browser brings back the page just as it was left. */
+/** Goes by what was saved since, in another tab, or before the browser brought back the page just as it was left. */
 function catch_up_with_source() {
-    if (tab !== "actions" || saved_source() === DEFAULTS.source) return;
+    if (saved_source() === DEFAULTS.source) return;
     DEFAULTS.source = saved_source();
     const before = state.source;
     sync_from_url();
-    if (state.source === before) return;
+    if (tab !== "actions") refresh_tab_links();
+    if (tab !== "actions" || state.source === before) return;
     loader = null;
     manifest = null;
     start_actions();
@@ -896,6 +898,7 @@ document.addEventListener("DOMContentLoaded", () => {
     bind_controls();
     follow_header_height();
     if (tab === "figure") {
+        refresh_tab_links();
         const named = new URLSearchParams(window.location.search).get(URL_PARAMS.source) ?? "";
         init_configure({ linked: parse_source(named) ?? named, open_source, on_save: use_saved_source });
     }
@@ -917,4 +920,8 @@ window.addEventListener("load", () => {
 
 window.addEventListener("pageshow", (event) => {
     if (event.persisted) catch_up_with_source();
+});
+// The actions tab goes on with what it shows, which its address names
+window.addEventListener("storage", () => {
+    if (tab === "figure") catch_up_with_source();
 });
