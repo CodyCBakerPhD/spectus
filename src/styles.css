@@ -234,108 +234,6 @@ body {
 }
 
 /* ── Page content ── */
-/* Who is signed in, or an invitation to */
-.account-btn {
-    display: flex;
-    align-items: center;
-    gap: 6px;
-    flex-shrink: 0;
-    padding: 3px 10px;
-    font: inherit;
-    font-size: 0.85rem;
-    color: rgba(255, 255, 255, 0.75);
-    background: none;
-    border: 1px solid rgba(255, 255, 255, 0.25);
-    border-radius: var(--radius);
-    cursor: pointer;
-    transition: color 0.2s, border-color 0.2s;
-}
-
-.account-btn:hover,
-.account-btn:focus-visible {
-    color: #fff;
-    border-color: var(--color-accent);
-}
-
-.account-btn img {
-    border-radius: 50%;
-}
-
-.account-dialog {
-    margin: auto;
-    padding: 20px 24px;
-    max-width: min(420px, calc(100vw - 24px));
-    color: var(--color-text);
-    background: var(--color-surface);
-    border: 1px solid var(--color-border);
-    border-radius: var(--radius);
-    /* A tooltip may reach over its edge */
-    overflow: visible;
-}
-
-/* Where it does not fit, it scrolls, at the price of its tooltips */
-@media (max-height: 420px) {
-    .account-dialog {
-        max-height: calc(100vh - 24px);
-        box-sizing: border-box;
-        overflow: auto;
-    }
-}
-
-.account-dialog::backdrop {
-    background: rgba(0, 0, 0, 0.5);
-}
-
-.account-dialog h2 {
-    margin: 0 24px 14px 0;
-    font-size: 1.1rem;
-    font-weight: 600;
-}
-
-.account-dialog form,
-.account-dialog #signed_in:not([hidden]) {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 12px;
-}
-
-.account-dialog form[hidden] {
-    display: none;
-}
-
-.account-dialog a {
-    color: var(--color-link);
-}
-
-.account-close-btn {
-    position: absolute;
-    top: 8px;
-    right: 10px;
-    padding: 2px 8px;
-    font-size: 1.3rem;
-    line-height: 1;
-    color: var(--color-text-secondary);
-    background: none;
-    border: none;
-    cursor: pointer;
-}
-
-.account-problem,
-.account-note {
-    margin: 0;
-    color: var(--color-problem);
-}
-
-.account-note {
-    color: var(--color-text-secondary);
-}
-
-.account-problem:empty,
-.account-note:empty {
-    display: none;
-}
-
 .action-btn {
     padding: 5px 14px;
     font: inherit;
@@ -351,10 +249,6 @@ body {
 .action-btn:disabled {
     opacity: 0.6;
     cursor: default;
-}
-
-.source-offers {
-    display: contents;
 }
 
 .action-btn.action-btn-quiet {
@@ -373,61 +267,157 @@ body {
     display: none;
 }
 
-/* Nothing above it pushes it down as the totals do on the actions tab */
-#source_form {
-    margin-top: 24px;
-}
-
-#source_status,
-#source_notice {
-    margin: 14px 0;
-}
-
-.token-help {
-    max-width: 640px;
-    box-sizing: border-box;
+.settings-page {
+    display: grid;
+    gap: 24px;
+    max-width: 720px;
     margin: 24px auto;
-    padding: 16px 24px;
-    font-size: 0.95rem;
-    line-height: 1.5;
+}
+
+.settings-page h1 {
+    margin: 0;
+    font-size: 1.7rem;
+    font-weight: 400;
+    text-align: left;
+}
+
+.settings-card {
+    display: grid;
+    gap: 16px;
+    /* Long names wrap rather than widen it */
+    min-width: 0;
+    padding: 24px;
     background: var(--color-surface);
     border: 1px solid var(--color-border);
     border-radius: var(--radius);
-    scroll-margin-top: calc(var(--header-height, 0px) + 12px);
 }
 
-.token-help h2 {
-    margin: 0 0 8px;
-    font-size: 1.05rem;
+.settings-card h2,
+.settings-card h3 {
+    margin: 0;
+    font-size: 1.15rem;
     font-weight: 600;
 }
 
-.token-help ol {
-    margin: 0;
-    padding-left: 22px;
+.settings-card h3 {
+    margin-bottom: -8px;
+    font-size: 0.95rem;
 }
 
-.token-help li + li {
+.settings-card a:not(.action-btn) {
+    color: var(--color-link);
+}
+
+.settings-card ol {
+    margin: 0;
+    padding-left: 22px;
+    font-size: 0.95rem;
+    line-height: 1.5;
+}
+
+.settings-card li + li {
     margin-top: 6px;
 }
 
-.token-help strong {
+.settings-card strong {
     font-weight: 600;
     overflow-wrap: anywhere;
 }
 
-.token-help a,
-.link-btn {
-    color: var(--color-link);
+.settings-field {
+    display: grid;
+    gap: 6px;
+    min-width: 0;
 }
 
-.link-btn {
+.settings-field label {
+    color: var(--color-text);
+}
+
+.settings-field input[type] {
+    box-sizing: border-box;
+    width: 100%;
+    padding: 7px 10px;
+    font-size: 0.95rem;
+}
+
+.settings-secret {
+    position: relative;
+}
+
+.settings-secret input[type] {
+    padding-right: 42px;
+}
+
+.reveal-btn {
+    position: absolute;
+    inset: 0 4px 0 auto;
+    display: grid;
+    place-items: center;
+    width: 34px;
     padding: 0;
-    font: inherit;
-    text-decoration: underline;
+    color: var(--color-text-secondary);
     background: none;
     border: none;
     cursor: pointer;
+}
+
+.reveal-btn:hover,
+.reveal-btn:focus-visible {
+    color: var(--color-text);
+}
+
+.reveal-btn svg {
+    width: 20px;
+    height: 20px;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.6;
+}
+
+.reveal-btn:not(.is-shown) .reveal-strike {
+    display: none;
+}
+
+.settings-help,
+.settings-status {
+    margin: 0;
+    font-size: 0.85rem;
+    color: var(--color-text-secondary);
+    overflow-wrap: anywhere;
+}
+
+.settings-status {
+    font-size: 0.95rem;
+    color: var(--color-text);
+}
+
+.settings-status.is-problem {
+    color: var(--color-problem);
+}
+
+.settings-status:empty,
+.settings-offers:empty {
+    display: none;
+}
+
+.settings-offers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.settings-hosts {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.settings-hosts li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
 }
 
 /* Before a data repository is set, there is nothing on the tab but where to do so */
@@ -1272,16 +1262,6 @@ input[type="password"]:focus {
         text-align: center;
     }
 
-    /* The avatar will do */
-    .account-btn.is-signed-in {
-        padding: 1px;
-        border-radius: 50%;
-    }
-
-    .account-btn.is-signed-in span {
-        display: none;
-    }
-
     /* Reclaim the page gutters for the controls, which are the widest thing
        on the page once the plots have been sized against the viewport.  Set
        as longhands so as to leave the right-hand padding reserved above for
@@ -1294,6 +1274,10 @@ input[type="password"]:focus {
         padding-top: 10px;
         padding-bottom: 10px;
         padding-left: 12px;
+    }
+
+    .settings-card {
+        padding: 16px;
     }
 }
 

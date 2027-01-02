@@ -4,8 +4,6 @@
  */
 
 import Plotly from "plotly.js-dist-min";
-import { init_account } from "./account.js";
-import { init_session } from "./auth.js";
 import { init_configure } from "./configure.js";
 import { data_files, latest_records, type Manifest, months_between, RunLoader, select_repositories } from "./data.js";
 import {
@@ -173,11 +171,11 @@ function theme(): Theme {
  * NOTE: the choice of theme must stay in sync with the inline anti-FOUC script in index.html.
  */
 function init_theme() {
-    const saved = read_item("local", "theme");
+    const saved = read_item("theme");
     is_dark = saved === "dark" || saved === "light" ? saved === "dark" : PREFERS_DARK ? PREFERS_DARK.matches : true;
     apply_theme();
     PREFERS_DARK?.addEventListener("change", (event) => {
-        if (theme_was_chosen || read_item("local", "theme")) return;
+        if (theme_was_chosen || read_item("theme")) return;
         is_dark = event.matches;
         apply_theme();
         render_plots();
@@ -200,7 +198,7 @@ function apply_theme() {
 function toggle_theme() {
     is_dark = !is_dark;
     theme_was_chosen = true;
-    write_item("local", "theme", is_dark ? "dark" : "light");
+    write_item("theme", is_dark ? "dark" : "light");
     apply_theme();
     render_plots();
 }
@@ -896,8 +894,6 @@ document.addEventListener("DOMContentLoaded", () => {
     // At once, rather than when the last image and font have loaded, since the page can be used before that
     document.getElementById("theme_toggle_btn")?.addEventListener("click", toggle_theme);
     bind_controls();
-    init_account();
-    void init_session();
     follow_header_height();
     if (tab === "figure") {
         const named = new URLSearchParams(window.location.search).get(URL_PARAMS.source) ?? "";

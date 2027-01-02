@@ -33,32 +33,19 @@ The table lists each workflow's schedules as of its newest run.
 A run is triggered late by the time from when it was due to when GitHub created it, and waits from then until its first job starts.
 "Org jobs alongside" is how many jobs of other runs of the same organization are in progress during one of the workflow's own, on average, whichever repositories and events are selected.
 
-## Data
+## The `con/figure` tab
 
-The page reads its records from the `viewer` branch of a GitHub repository, straight from GitHub, so it shows new ones without being rebuilt (GitHub may serve a file for some five minutes after it has changed).
-Which repository is up to whoever looks at the page, who says so on the **con/figure** tab: its `owner/name`, its address, or only its owner if it is called `conspectus-data`.
-The browser remembers it from then on.
-Before that, the page asks for nothing and shows nothing.
-The address of the actions tab always names the repository, so that whoever it is sent to sees the same.
-To whoever is [signed in](#signing-in), the tab suggests their own `conspectus-data`, and it leads to where GitHub makes one from the template.
-A link with `?source=` shows another repository without changing what is remembered.
+It holds the settings, in the style of those of [Neurosift](https://github.com/flatironinstitute/neurosift) v3.
+The browser keeps each as it is entered, and forgets it once the field is emptied.
 
-[spectus-template](https://github.com/CodyCBakerPhD/spectus-template) is what such a repository is made from, and describes how it is set up.
-[spectus-scan](https://github.com/CodyCBakerPhD/spectus-scan) writes its files and holds their schemas.
-It has to be public, since the page reads it without signing in.
+- **Data repository** is where the records come from, as described [below](#data).
+- **GitHub** takes a personal access token, which the page sends to GitHub alone.
+  So far, it is only used to ask whose it is, which needs no permission.
+  It is meant for what the page is to do on behalf of its user, first of all to change what their data repository scans.
+- **Other hosts** lists those that are yet to be supported, such as GitLab, each with a link to ask for it in an issue of [con/spectus](https://github.com/con/spectus/issues).
+  One that is to be supported gets a card like that of GitHub.
 
-The source can be anyone's, so the page reads only records in which every field is what it should be (`src/validation.ts`), and a content security policy keeps it from running any script but its own.
-
-The page's time window ends at the last scan, and the line under the totals says when that was.
-Each run is counted once, in its latest recorded state.
-
-### Signing in
-
-**Sign in** takes a personal access token, which the page sends to GitHub alone.
-So far, it is only used to ask whose it is, which needs no permission.
-It is meant for what the page is to do on behalf of its user, first of all to change what their data repository scans.
-
-The **con/figure** tab says how to make one that can do that and nothing else, and links to where GitHub has most of it filled in:
+The tab says how to make a token that can do that and nothing else, and links to where GitHub has most of it filled in:
 
 - a fine-grained token that expires after 90 days;
 - for the data repository only, which has to be chosen by hand;
@@ -66,10 +53,27 @@ The **con/figure** tab says how to make one that can do that and nothing else, a
 
 If an organization owns the repository, its owners may have to approve the token before it works there.
 
-The token is kept for the tab it was entered in, also if that is closed and reopened, or for the whole browser if **Stay signed in** is checked.
-Signing out forgets it in every tab.
-Until then, every page on the same origin can read it, such as all other GitHub Pages of the same owner.
+Every page on the same origin can read the token, such as all other GitHub Pages of the same owner.
 That is why pull requests from forks and from Dependabot get no preview, which would be one of them.
+
+## Data
+
+The page reads its records from the `viewer` branch of a GitHub repository, straight from GitHub, so it shows new ones without being rebuilt (GitHub may serve a file for some five minutes after it has changed).
+Which repository is up to whoever looks at the page, who says so on the [`con/figure` tab](#the-configure-tab): its `owner/name`, its address, or only its owner if it is called `conspectus-data`.
+The browser remembers it from then on.
+Before that, the page asks for nothing and shows nothing.
+The address of the actions tab always names the repository, so that whoever it is sent to sees the same.
+That tab also leads to where GitHub makes one from the template, and suggests the `conspectus-data` of whoever entered a token.
+A link with `?source=` shows another repository without changing what is remembered.
+
+[spectus-template](https://github.com/CodyCBakerPhD/spectus-template) is what such a repository is made from, and describes how it is set up.
+[spectus-scan](https://github.com/CodyCBakerPhD/spectus-scan) writes its files and holds their schemas.
+It has to be public, since the page reads it without a token.
+
+The source can be anyone's, so the page reads only records in which every field is what it should be (`src/validation.ts`), and a content security policy keeps it from running any script but its own.
+
+The page's time window ends at the last scan, and the line under the totals says when that was.
+Each run is counted once, in its latest recorded state.
 
 ## Setup
 

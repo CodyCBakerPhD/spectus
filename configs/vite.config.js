@@ -44,7 +44,7 @@ const content_security_policy = {
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
                 "font-src https://fonts.gstatic.com",
                 // `data:` and `blob:` for downloading a plot as an image
-                "img-src 'self' data: blob: https://avatars.githubusercontent.com",
+                "img-src 'self' data: blob:",
                 "connect-src https://raw.githubusercontent.com https://api.github.com",
                 "base-uri 'none'",
                 "form-action 'none'",

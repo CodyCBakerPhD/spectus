@@ -33,12 +33,12 @@ export function source_url(repository: string): string {
 
 /** The repository that was saved on the con/figure tab, or an empty string if there is none. */
 export function saved_source(): string {
-    return parse_source(read_item("local", SAVED_KEY) ?? "") ?? "";
+    return parse_source(read_item(SAVED_KEY) ?? "") ?? "";
 }
 
 /** Saves a repository for every later visit, or forgets the one that was if it is an empty string. */
 export function save_source(repository: string): void {
-    write_item("local", SAVED_KEY, repository || null);
+    write_item(SAVED_KEY, repository || null);
 }
 
 /** Where GitHub makes somebody's data repository from the template, with everything filled in. */

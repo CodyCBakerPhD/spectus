@@ -26,7 +26,7 @@ concurrency:
 jobs:
   deploy-preview:
     # Not for code nobody here has seen, which is that of a fork or of a new version of a dependency: a preview is served
-    # from the same origin as the site itself, where it could read the token of whoever is signed in there
+    # from the same origin as the site itself, where it could read the token that somebody entered there
     if: >-
       github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
       && github.event.workflow_run.head_repository.full_name == github.repository

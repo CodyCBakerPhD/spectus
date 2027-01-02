@@ -216,7 +216,7 @@ test.describe("Spectus workflow runs page", () => {
         await has_nothing_foreign();
     });
 
-    test("the page is empty until somebody signs in and chooses their repository, and remembers it", async ({
+    test("the page is empty until somebody enters their token and chooses their repository, and remembers it", async ({
         page,
     }) => {
         const requested = [];
@@ -233,7 +233,6 @@ test.describe("Spectus workflow runs page", () => {
                     : { status: 200, headers: cors, json: { id: 583231, login: "octocat" } }
             )
         );
-        await page.route("https://avatars.githubusercontent.com/**", (route) => route.fulfill({ status: 404 }));
 
         await page.goto("/");
         await expect(page.locator(".no-source")).toBeVisible();
@@ -241,10 +240,8 @@ test.describe("Spectus workflow runs page", () => {
         expect(requested).toEqual([]);
 
         await page.locator(".no-source a").click();
-        await page.locator("#account_btn").click();
         await page.locator("#token").fill("ghp_made_up");
-        await page.locator("#token").press("Enter");
-        await expect(page.locator("#account_dialog")).toBeHidden();
+        await expect(page.locator("#token_status")).toHaveText("Belongs to octocat");
         await page.locator("#source_offers button").click();
         await expect(page.locator("#source_status")).toHaveText(
             "Records of 5 repositories, last scanned 30 minutes ago"
@@ -255,11 +252,17 @@ test.describe("Spectus workflow runs page", () => {
         await expect(page.locator("#data_status")).toHaveText(
             "Records of octocat/conspectus-data, last scanned 30 minutes ago"
         );
-        await expect(page.locator("#account_btn")).toHaveText("octocat");
         // What is copied from here names the repository to whoever gets it
         await expect(page).toHaveURL(/source=octocat%2Fconspectus-data/);
         await page.goto("/");
         await waitForPlotsToRender(page);
+
+        // Enter saves as well as leaving the field does
+        await page.locator(".site-tab", { hasText: "con/figure" }).click();
+        await expect(page.locator("#token")).toHaveValue("ghp_made_up");
+        await page.locator("#source").fill("someone");
+        await page.locator("#source").press("Enter");
+        await expect(page.locator("#source")).toHaveValue("someone/conspectus-data");
     });
 
     test("the page says so when there are no records", async ({ page }) => {

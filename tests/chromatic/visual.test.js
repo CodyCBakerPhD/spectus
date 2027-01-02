@@ -50,7 +50,7 @@ test.describe("Spectus Workflow Runs Page", () => {
 
     for (const theme of ["dark", "light"]) {
         for (const viewport of [VIEWPORTS[0], VIEWPORTS[3]]) {
-            test(`con/figure and signing in, ${theme} theme — ${viewport.name}`, async ({ page }, testInfo) => {
+            test(`con/figure, ${theme} theme — ${viewport.name}`, async ({ page }, testInfo) => {
                 await page.setViewportSize({ width: viewport.width, height: viewport.height });
                 await page.addInitScript((theme) => {
                     localStorage.setItem("theme", theme);
@@ -60,10 +60,6 @@ test.describe("Spectus Workflow Runs Page", () => {
                 await mockVersion(page);
                 await expectNoHorizontalOverflow(page);
                 await takeSnapshot(page, "con/figure", testInfo);
-                await page.locator("#account_btn").click();
-                await expect(page.locator("#token")).toBeVisible();
-                await expectNoHorizontalOverflow(page);
-                await takeSnapshot(page, "signing in", testInfo);
             });
         }
     }

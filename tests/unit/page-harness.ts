@@ -154,7 +154,7 @@ export interface PageOptions {
     /** The repository saved on an earlier visit; null for none. */
     source?: string | null;
     /** What the browser kept of an earlier visit, by key. */
-    kept?: { session?: Record<string, string>; local?: Record<string, string> };
+    kept?: Record<string, string>;
     /** The browser's own preference, offered through matchMedia; absent by default, as in jsdom. */
     prefers_dark?: boolean;
     /** Runs once the page has started and before its data has loaded. */
@@ -228,14 +228,6 @@ export function install_environment(): void {
     Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
         scrolled_to.call(this, options);
     } as any;
-    HTMLDialogElement.prototype.showModal = function () {
-        this.open = true;
-        this.querySelector<HTMLElement>("[autofocus]")?.focus();
-    };
-    HTMLDialogElement.prototype.close = function () {
-        this.open = false;
-        this.dispatchEvent(new Event("close"));
-    };
     window.requestAnimationFrame = ((callback: FrameRequestCallback) => {
         callback(0);
         return 0;
@@ -291,11 +283,9 @@ export async function load_page({
 }: PageOptions = {}): Promise<void> {
     window.history.replaceState({}, "", url);
     localStorage.clear();
-    sessionStorage.clear();
     if (theme) localStorage.setItem("theme", theme);
     if (source !== null) localStorage.setItem(SOURCE_KEY, source);
-    for (const [key, value] of Object.entries(kept?.session ?? {})) sessionStorage.setItem(key, value);
-    for (const [key, value] of Object.entries(kept?.local ?? {})) localStorage.setItem(key, value);
+    for (const [key, value] of Object.entries(kept ?? {})) localStorage.setItem(key, value);
     if (prefers_dark !== undefined) install_media_query(prefers_dark);
     document.documentElement.classList.add("preload");
     document.documentElement.removeAttribute("data-theme");
@@ -330,9 +320,12 @@ export function change(id: string, value: string): void {
     element.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
-/** Submits a form, as its button or the Enter key does. */
-export function submit(id: string): void {
-    by_id(id).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
+/** Enters text in a field and leaves it, or presses Enter there. */
+export function enter(id: string, text: string): void {
+    const element = by_id<HTMLInputElement>(id);
+    element.value = text;
+    element.dispatchEvent(new Event("input", { bubbles: true }));
+    element.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 /** Checks or unchecks a checkbox and fires its change event. */
