@@ -48,11 +48,12 @@
             <a class="site-tab" role="link" aria-disabled="true" title="Not available yet">coverage</a>
             <a class="site-tab" role="link" aria-disabled="true" title="Not available yet">notifications</a>
             <a class="site-tab" role="link" aria-disabled="true" title="Not available yet"><span class="owner-prefix">con/</span>sistent</a>
-            <a class="site-tab" role="link" aria-disabled="true" title="Not available yet"><span class="owner-prefix">con/</span>figure</a>
+            <a href="?tab=figure" class="site-tab" data-tab="figure"><span class="owner-prefix">con/</span>figure</a>
         </nav>
         <div class="site-header-spacer"></div>
+        <button id="account_btn" class="account-btn" type="button" aria-haspopup="dialog">Sign in</button>
         <button id="theme_toggle_btn" class="theme-toggle-btn" aria-label="Switch to light mode" title="Switch to light mode"></button>
-        <a id="data_link" href="https://github.com/CodyCBakerPhD/spectus-data" class="site-github-link site-data-link" target="_blank" rel="noopener" aria-label="Source data on GitHub" title="Source data on GitHub">
+        <a id="data_link" hidden class="site-github-link site-data-link" target="_blank" rel="noopener" aria-label="Source data on GitHub" title="Source data on GitHub">
             <svg viewBox="0 0 20 20" aria-hidden="true">
                 <path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/>
                 <circle cx="14.6" cy="14.6" r="5.4" fill="var(--color-header)"/>
@@ -68,6 +69,7 @@
         </a>
     </header>
     <div class="page-content" data-tab="actions">
+    <p class="no-source">No data repository is set. <a href="?tab=figure">Choose one</a></p>
     <div class="ControllerContainer">
         <div class="SubControllerContainer">
             <label for="repository_selector">Repository:</label>
@@ -108,11 +110,6 @@
                     <label for="log_scale">Log scale</label>
                     <span class="info-icon" data-tooltip="Applies to the durations plot" tabindex="0" role="img" aria-label="Log scale: Applies to the durations plot">i</span>
                     <input type="checkbox" id="log_scale" />
-                </div>
-                <div class="SubControllerContainer">
-                    <label for="source">Source</label>
-                    <span class="info-icon" data-tooltip="The GitHub repository that holds the records, or its owner" tabindex="0" role="img" aria-label="Source: The GitHub repository that holds the records, or its owner">i</span>
-                    <input type="text" id="source" spellcheck="false" autocomplete="off" />
                 </div>
             </div>
         </div>
@@ -248,6 +245,44 @@ averaged over those hours, days, or weeks.">i</span>
         <div id="timing_table" class="plot-table" style="display:none;"></div>
     </div>
     </div>
+    <div class="page-content" data-tab="figure" hidden>
+    <form id="source_form" class="ControllerContainer">
+        <div class="SubControllerContainer">
+            <label for="source">Data repository:</label>
+            <span class="info-icon" data-tooltip="The GitHub repository that holds your records, or its owner" tabindex="0" role="img" aria-label="Data repository: The GitHub repository that holds your records, or its owner">i</span>
+            <input type="text" id="source" spellcheck="false" autocomplete="off" />
+        </div>
+        <button type="submit" class="action-btn">Save</button>
+        <button type="button" id="source_suggestion" class="action-btn action-btn-quiet" hidden></button>
+        <div class="separator"></div>
+        <a id="new_source_link" class="action-btn action-btn-quiet" target="_blank" rel="noopener" title="Opens GitHub, with everything filled in">Create one</a>
+    </form>
+    <p id="source_status" class="data-status" role="status"></p>
+    </div>
+    <dialog id="account_dialog" class="account-dialog" aria-labelledby="account_title">
+        <button type="button" id="account_close_btn" class="account-close-btn" aria-label="Close" title="Close">×</button>
+        <h2 id="account_title">Sign in to GitHub</h2>
+        <form id="sign_in_form">
+            <div class="SubControllerContainer">
+                <label for="token">Token:</label>
+                <span class="info-icon info-icon-wide" data-tooltip="A personal access token, which is sent to GitHub alone.
+It needs no scope to say who you are." tabindex="0" role="img" aria-label="Token: A personal access token, which is sent to GitHub alone. It needs no scope to say who you are.">i</span>
+                <input type="password" id="token" spellcheck="false" autocomplete="off" required />
+                <a href="https://github.com/settings/tokens/new?description=con%2Fspectus" target="_blank" rel="noopener">Create one</a>
+            </div>
+            <div class="SubControllerContainer">
+                <input type="checkbox" id="stay_signed_in" />
+                <label for="stay_signed_in">Stay signed in</label>
+                <span class="info-icon" data-tooltip="Otherwise until this tab is closed" tabindex="0" role="img" aria-label="Stay signed in: Otherwise until this tab is closed">i</span>
+            </div>
+            <p id="sign_in_problem" class="account-problem" role="alert"></p>
+            <button type="submit" id="sign_in_btn" class="action-btn">Sign in</button>
+        </form>
+        <div id="signed_in" hidden>
+            <a id="account_link" target="_blank" rel="noopener"></a>
+            <button type="button" id="sign_out_btn" class="action-btn">Sign out</button>
+        </div>
+    </dialog>
     <footer class="site-footer">
         <span class="site-version" id="site_version"></span>
         <a href="https://centerforopenneuroscience.org" class="con-brand" target="_blank" rel="noopener" aria-label="Center for Open Neuroscience">

@@ -12,10 +12,8 @@ try {
     // Not a git repo or git not available; leave as "unknown"
 }
 
-// The repository this is built in, and the one the page reads from unless `?source=` names another: the `spectus-data` of
-// the same owner, so that a fork of the page shows its own
+// The repository this is built in, which the page links to
 const REPOSITORY = process.env.GITHUB_REPOSITORY ?? "CodyCBakerPhD/spectus";
-const DATA_REPOSITORY = process.env.SPECTUS_DATA_REPOSITORY || `${REPOSITORY.split("/")[0]}/spectus-data`;
 
 /** Has GitHub Pages serve the files as they are, rather than leave out those Jekyll would. */
 const no_jekyll = {
@@ -45,9 +43,9 @@ const content_security_policy = {
                 // Plotly sets styles on what it draws
                 "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
                 "font-src https://fonts.gstatic.com",
-                // The latter two for downloading a plot as an image
-                "img-src 'self' data: blob:",
-                "connect-src https://raw.githubusercontent.com",
+                // `data:` and `blob:` for downloading a plot as an image
+                "img-src 'self' data: blob: https://avatars.githubusercontent.com",
+                "connect-src https://raw.githubusercontent.com https://api.github.com",
                 "base-uri 'none'",
                 "form-action 'none'",
             ].join("; ");
@@ -77,6 +75,5 @@ export default defineConfig({
         __APP_VERSION__: JSON.stringify(version),
         __GIT_HASH__: JSON.stringify(gitHash),
         __REPOSITORY__: JSON.stringify(REPOSITORY),
-        __DATA_REPOSITORY__: JSON.stringify(DATA_REPOSITORY),
     },
 });

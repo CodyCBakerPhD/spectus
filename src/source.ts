@@ -1,14 +1,19 @@
 /**
- * Where the records come from: the `viewer` branch of a GitHub repository such as
- * https://github.com/CodyCBakerPhD/spectus-data, which scans and stores them.  The page is the same for all of them, and
- * `?source=` names the one to show.
+ * Where the records come from: the `viewer` branch of a GitHub repository made from
+ * https://github.com/CodyCBakerPhD/spectus-template, which scans and stores them.  The page is the same for all of them.
+ * Whoever looks at it says which is theirs on the con/figure tab, and the browser remembers; `?source=` in the address
+ * goes before that, so that a link can show another.
  */
 
-/** What such a repository is called unless it is said otherwise, so that its owner is enough to name it. */
-const USUAL_NAME = "spectus-data";
-const BRANCH = "refs/heads/viewer";
+import { FormatError, ResponseError } from "./data.js";
+import { read_item, write_item } from "./storage.js";
 
-const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9-]*\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
+/** What such a repository is called unless it is said otherwise, so that its owner is enough to name it. */
+const USUAL_NAME = "conspectus-data";
+const BRANCH = "refs/heads/viewer";
+const SAVED_KEY = "spectus.data_repository";
+
+const REPOSITORY = /^[A-Za-z0-9][A-Za-z0-9_-]*\/(?!\.{1,2}$)[A-Za-z0-9._-]+$/;
 
 /** The `owner/name` of the repository some text refers to: that itself, its address, or its owner; null if none. */
 export function parse_source(text: string): string | null {
@@ -24,4 +29,33 @@ export function parse_source(text: string): string | null {
 /** The address below which the files of a repository's `viewer` branch are. */
 export function source_url(repository: string): string {
     return `https://raw.githubusercontent.com/${repository}/${BRANCH}`;
+}
+
+/** The repository that was saved on the con/figure tab, or an empty string if there is none. */
+export function saved_source(): string {
+    return parse_source(read_item("local", SAVED_KEY) ?? "") ?? "";
+}
+
+/** Saves a repository for every later visit, or forgets the one that was if it is an empty string. */
+export function save_source(repository: string): void {
+    write_item("local", SAVED_KEY, repository || null);
+}
+
+/** Where GitHub makes somebody's data repository from the template, with everything filled in. */
+export function new_source_url(): string {
+    const fields = {
+        template_owner: "CodyCBakerPhD",
+        template_name: "spectus-template",
+        owner: "@me",
+        name: USUAL_NAME,
+        visibility: "public",
+    };
+    return `https://github.com/new?${new URLSearchParams(fields)}`;
+}
+
+/** What to say when the manifest of a source cannot be loaded. */
+export function describe_failure(source: string, error: unknown): string {
+    if (error instanceof ResponseError && error.status === 404) return `${source} has no records for this page.`;
+    if (error instanceof FormatError) return `The records of ${source} are in a format this page does not read.`;
+    return `Failed to load the records of ${source}.`;
 }

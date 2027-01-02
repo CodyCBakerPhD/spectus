@@ -21,6 +21,8 @@ import {
     scrolled_to,
     serve,
     settle,
+    SOURCE,
+    SOURCE_KEY,
     table_headers,
     table_rows,
     totals,
@@ -135,7 +137,7 @@ describe("page load", () => {
         await load_page();
         expect(by_id("site_version").textContent).toBe("v1.2.3+abcdef12");
         expect(by_id<HTMLAnchorElement>("source_link").href).toBe("https://github.com/con/spectus");
-        expect(by_id<HTMLAnchorElement>("data_link").href).toBe("https://github.com/con/spectus-data");
+        expect(by_id<HTMLAnchorElement>("data_link").href).toBe("https://github.com/con/conspectus-data");
     });
 
     it("opens on the actions tab", async () => {
@@ -154,14 +156,13 @@ describe("page load", () => {
             "coverage",
             "notifications",
             "con/sistent",
-            "con/figure",
         ]);
     });
 
     it("says where the records come from, and when they were last scanned", async () => {
         vi.useFakeTimers({ now: new Date("2026-10-17T12:20:00Z"), toFake: ["Date"] });
         await load_page();
-        expect(by_id("data_status").textContent).toBe("Records of con/spectus-data, last scanned 20 minutes ago");
+        expect(by_id("data_status").textContent).toBe("Records of con/conspectus-data, last scanned 20 minutes ago");
     });
 
     it("counts how long ago a run was from now, however long ago the site was built", async () => {
@@ -489,82 +490,57 @@ describe("source", () => {
         serve(`${source}/refs/heads/viewer/manifest.json`, JSON.stringify(OTHER));
         serve(`${source}/refs/heads/viewer/other/202610.jsonl`, JSON.stringify({ [run.created_at]: run }));
     };
+    const actions = () => query('.page-content[data-tab="actions"]');
 
-    it("is the repository the address names, or the usual one of an owner", async () => {
-        serve_other("other/spectus-data");
-        await load_page({ url: "/?source=other" });
-        expect(fetched_urls()).toEqual([
-            "https://raw.githubusercontent.com/other/spectus-data/refs/heads/viewer/manifest.json",
-            "https://raw.githubusercontent.com/other/spectus-data/refs/heads/viewer/other/202610.jsonl",
-        ]);
-        expect(totals()[0]).toEqual(["Runs", "1"]);
-        expect(by_id("data_status").textContent).toMatch(/^Records of other\/spectus-data, last scanned/);
-        expect(by_id<HTMLInputElement>("source").value).toBe("other/spectus-data");
-        expect(by_id<HTMLAnchorElement>("data_link").href).toBe("https://github.com/other/spectus-data");
-    });
-
-    it("is chosen in the settings, leaving what was selected in the one before", async () => {
-        serve_other("other/records");
-        await load_page({ url: "/?repo=sample-lab&event=push&period=90" });
-        change("source", "https://github.com/other/records/");
-        await settle();
-        expect(window.location.search).toBe("?period=90&source=other%2Frecords");
-        expect(selector_options().map(([value]) => value)).toEqual(["all", "other", "other/tool"]);
-        expect(totals()[4]).toEqual(["Repositories", "1"]);
-
-        change("source", "");
-        await settle();
-        expect(window.location.search).toBe("?period=90");
-        expect(by_id<HTMLInputElement>("source").value).toBe("con/spectus-data");
-        expect(totals()[4]).toEqual(["Repositories", "5"]);
-    });
-
-    it("is restored by going back", async () => {
-        serve_other("other/spectus-data");
-        await load_page();
-        change("source", "other");
-        await settle();
-        window.history.replaceState({}, "", "/");
+    it("is asked for where none was saved, and until then nothing is loaded or drawn", async () => {
+        await load_page({ source: null });
+        expect(actions().classList.contains("is-empty")).toBe(true);
+        expect(query<HTMLAnchorElement>(".no-source a").getAttribute("href")).toBe("?tab=figure");
+        expect(by_id("data_link").hidden).toBe(true);
         window.dispatchEvent(new PopStateEvent("popstate"));
         await settle();
-        expect(totals()[4]).toEqual(["Repositories", "5"]);
+        expect(fetched_urls()).toEqual([]);
+        expect(plotly.newPlot).not.toHaveBeenCalled();
     });
 
-    it("shows nothing of the one before while the next one loads, nor if that comes last", async () => {
-        serve_other("other/spectus-data");
-        await load_page();
-        const release = hold(/other\/spectus-data/);
-        change("source", "other");
+    it("is the one that was saved", async () => {
+        serve_other("other/records");
+        await load_page({ source: "other/records" });
+        expect(actions().classList.contains("is-empty")).toBe(false);
+        expect(window.location.search).toBe("");
+        expect(by_id("data_status").textContent).toMatch(/^Records of other\/records, last scanned/);
+        choose("period", "90");
         await settle();
-        expect(totals()[0]).toEqual(["Runs", "—"]);
-        change("source", "con");
-        await settle();
-        release();
-        await settle();
-        expect(totals()[4]).toEqual(["Repositories", "5"]);
+        expect(window.location.search).toBe("?period=90");
     });
 
-    it("is the usual one where the address leaves it blank", async () => {
+    it("is none where what was saved is no repository", async () => {
+        await load_page({ source: "../../evil" });
+        expect(actions().classList.contains("is-empty")).toBe(true);
+    });
+
+    it("is the repository the address names before the one that was saved, or the usual one of an owner", async () => {
+        serve_other("other/conspectus-data");
+        await load_page({ url: "/?source=other" });
+        expect(fetched_urls()).toEqual([
+            "https://raw.githubusercontent.com/other/conspectus-data/refs/heads/viewer/manifest.json",
+            "https://raw.githubusercontent.com/other/conspectus-data/refs/heads/viewer/other/202610.jsonl",
+        ]);
+        expect(totals()[0]).toEqual(["Runs", "1"]);
+        expect(by_id("data_status").textContent).toMatch(/^Records of other\/conspectus-data, last scanned/);
+        expect(by_id<HTMLAnchorElement>("data_link").href).toBe("https://github.com/other/conspectus-data");
+        choose("period", "90");
+        await settle();
+        expect(window.location.search).toBe("?source=other%2Fconspectus-data&period=90");
+        expect(localStorage.getItem(SOURCE_KEY)).toBe(SOURCE);
+        expect(query('.site-tab[data-tab="figure"]').getAttribute("href")).toBe(
+            "?source=other%2Fconspectus-data&tab=figure"
+        );
+    });
+
+    it("is the one that was saved where the address leaves it blank", async () => {
         await load_page({ url: "/?source=" });
         expect(totals()[4]).toEqual(["Repositories", "5"]);
-    });
-
-    it("leaves nothing of the one before in any table when it has no records", async () => {
-        await load_page({ url: "/?over_time=table&durations=table&timing=table" });
-        change("source", "nobody");
-        await settle();
-        for (const table of ["over_time_table", "status_table", "durations_table", "timing_table"]) {
-            expect(table_rows(table), table).toEqual([["nobody/spectus-data has no records for this page."]]);
-        }
-    });
-
-    it("is kept by the tabs", async () => {
-        await load_page();
-        change("source", "other");
-        await settle();
-        expect(query('.site-tab[data-tab="actions"]').getAttribute("href")).toBe(
-            "?source=other%2Fspectus-data&tab=actions"
-        );
     });
 
     it("says how many of its records cannot be read, and shows the others", async () => {
@@ -578,16 +554,18 @@ describe("source", () => {
     it("says so when it is no repository, has no records, or has them in another format", async () => {
         await load_page({ url: "/?source=../../evil" });
         expect(by_id("data_status").textContent).toBe('"../../evil" is not the name of a GitHub repository.');
+        expect(by_id("data_link").hidden).toBe(true);
         expect(fetched_urls()).toEqual([]);
 
-        change("source", "nobody/nothing");
-        await settle();
-        expect(by_id("grid_plot").textContent).toBe("nobody/nothing has no records for this page.");
-        expect(selector_options()).toEqual([["all", "All repositories"]]);
+        await load_page({ url: "/?source=nobody/nothing&over_time=table&durations=table&timing=table" });
+        const message = "nobody/nothing has no records for this page.";
+        expect(by_id("grid_plot").textContent).toBe(message);
+        for (const table of ["over_time_table", "status_table", "durations_table", "timing_table"]) {
+            expect(table_rows(table), table).toEqual([[message]]);
+        }
 
         serve("new/er/refs/heads/viewer/manifest.json", JSON.stringify({ ...MANIFEST, format: 99 }));
-        change("source", "new/er");
-        await settle();
+        await load_page({ url: "/?source=new/er" });
         expect(by_id("data_status").textContent).toBe("The records of new/er are in a format this page does not read.");
     });
 });
@@ -618,7 +596,7 @@ describe("theme", () => {
                 throw new DOMException("The operation is insecure.", "SecurityError");
             });
         }
-        await load_page({ url: "/?period=90", prefers_dark: true });
+        await load_page({ url: "/?source=con&period=90", source: null, prefers_dark: true });
         expect(document.documentElement.classList.contains("preload")).toBe(false);
         expect(query<HTMLInputElement>('input[name="period"]:checked').value).toBe("90");
 
@@ -665,9 +643,9 @@ describe("failures", () => {
     it("says so when the manifest fails to load", async () => {
         serve("manifest.json", not_found);
         await load_page();
-        expect(by_id("data_status").textContent).toBe("con/spectus-data has no records for this page.");
-        expect(by_id("over_time_plot").textContent).toBe("con/spectus-data has no records for this page.");
-        expect(table_rows("status_table")).toEqual([["con/spectus-data has no records for this page."]]);
+        expect(by_id("data_status").textContent).toBe("con/conspectus-data has no records for this page.");
+        expect(by_id("over_time_plot").textContent).toBe("con/conspectus-data has no records for this page.");
+        expect(table_rows("status_table")).toEqual([["con/conspectus-data has no records for this page."]]);
         expect(totals()[0]).toEqual(["Runs", "—"]);
     });
 
@@ -680,7 +658,7 @@ describe("failures", () => {
 
         change("repository_selector", "sample-lab");
         await settle();
-        expect(by_id("data_status").textContent).toMatch(/^Records of con\/spectus-data, last scanned/);
+        expect(by_id("data_status").textContent).toMatch(/^Records of con\/conspectus-data, last scanned/);
     });
 
     it("shows nothing of the last selection while the next one loads", async () => {
@@ -715,7 +693,7 @@ describe("failures", () => {
         serve("manifest.json", JSON.stringify(MANIFEST));
         choose("period", "7");
         await settle();
-        expect(by_id("data_status").textContent).toMatch(/^Records of con\/spectus-data, last scanned/);
+        expect(by_id("data_status").textContent).toMatch(/^Records of con\/conspectus-data, last scanned/);
         expect(selector_options()).toHaveLength(8);
         expect(totals()[0]).toEqual(["Runs", format_count(expected_totals(7).runs)]);
     });
@@ -729,7 +707,7 @@ describe("failures", () => {
         serve(/\.jsonl$/, (url) => new Response(DATA_FILES[data_path(url)]));
         choose("period", "7");
         await settle();
-        expect(by_id("data_status").textContent).toMatch(/^Records of con\/spectus-data, last scanned/);
+        expect(by_id("data_status").textContent).toMatch(/^Records of con\/conspectus-data, last scanned/);
         expect(last_plot("grid_plot").data[0].type).toBe("heatmap");
     });
 
@@ -803,6 +781,6 @@ describe("?test&sample_data=true", () => {
     it("changes nothing with ?test alone", async () => {
         await load_page({ url: "/?test" });
         expect(data_path(fetched_urls()[0])).toBe("manifest.json");
-        expect(by_id("data_status").textContent).toMatch(/^Records of con\/spectus-data, last scanned/);
+        expect(by_id("data_status").textContent).toMatch(/^Records of con\/conspectus-data, last scanned/);
     });
 });

@@ -36,8 +36,11 @@ A run is triggered late by the time from when it was due to when GitHub created 
 ## Data
 
 The page reads its records from the `viewer` branch of a GitHub repository, straight from GitHub, so it shows new ones without being rebuilt (GitHub may serve a file for some five minutes after it has changed).
-Which repository is the `?source=` parameter, or **Source** in the page's settings: its `owner/name`, its address, or only its owner if it is called `spectus-data`.
-Without one, it is the `spectus-data` of the owner of the repository the page was built in, or what its repository variable `SPECTUS_DATA_REPOSITORY` said when it was built.
+Which repository is up to whoever looks at the page, who says so on the **con/figure** tab: its `owner/name`, its address, or only its owner if it is called `conspectus-data`.
+The browser remembers it from then on.
+Before that, the page asks for nothing and shows nothing.
+To whoever is [signed in](#signing-in), the tab suggests their own `conspectus-data`, and it leads to where GitHub makes one from the template.
+A link with `?source=` shows another repository without changing what is remembered.
 
 [spectus-template](https://github.com/CodyCBakerPhD/spectus-template) is what such a repository is made from, and describes how it is set up.
 [spectus-scan](https://github.com/CodyCBakerPhD/spectus-scan) writes its files and holds their schemas.
@@ -47,6 +50,16 @@ The source can be anyone's, so the page reads only records in which every field 
 
 The page's time window ends at the last scan, and the line under the totals says when that was.
 Each run is counted once, in its latest recorded state.
+
+### Signing in
+
+**Sign in** takes a personal access token, which the page sends to GitHub alone.
+So far, it is only used to ask whose it is, which needs no scope.
+It is meant for what the page is to do on behalf of its user.
+
+The token is forgotten once the tab is closed, unless **Stay signed in** is checked.
+Until then, every page on the same origin can read it, such as all other GitHub Pages of the same owner.
+That is why pull requests from forks get no preview, which would be one of them.
 
 ## Setup
 

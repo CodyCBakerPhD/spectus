@@ -43,7 +43,7 @@ test.describe("Spectus workflow runs page", () => {
                 console.warn(`[browser:warning] ${text}`);
             }
         });
-        await page.addInitScript(() => localStorage.clear());
+        await page.addInitScript(() => localStorage.removeItem("theme"));
     });
 
     test("page loads and displays the header with its logo", async ({ page }) => {
@@ -105,7 +105,7 @@ test.describe("Spectus workflow runs page", () => {
         await expect(page).toHaveURL(/\?test&sample_data=true&tab=actions$/);
         await page.locator(".site-tab", { hasText: "actions" }).focus();
         await page.keyboard.press("Tab");
-        await expect(page.locator("#theme_toggle_btn")).toBeFocused();
+        await expect(page.locator(".site-tab", { hasText: "con/figure" })).toBeFocused();
     });
 
     test("the timing plot describes the slot under the pointer", async ({ page }) => {
@@ -154,17 +154,10 @@ test.describe("Spectus workflow runs page", () => {
         await waitForPlotsToRender(page);
         await expect(page.locator("#status_table tbody tr")).toHaveCount(9);
         await expect(page.locator("#data_status")).toHaveText(
-            "Records of dandi/spectus-data, last scanned 30 minutes ago"
+            "Records of dandi/conspectus-data, last scanned 30 minutes ago"
         );
 
-        await page.locator("#settings_btn").click();
-        await page.locator("#source").fill("someone/records");
-        await page.locator("#source").press("Enter");
-        await expect(page.locator("#data_status")).toHaveText(
-            "Records of someone/records, last scanned 30 minutes ago"
-        );
-        await expect(page).toHaveURL(/\?source=someone%2Frecords$/);
-        expect([...requested]).toEqual(["dandi/spectus-data", "someone/records"]);
+        expect([...requested]).toEqual(["dandi/conspectus-data"]);
     });
 
     test("a source cannot run a script or link elsewhere, whatever its records hold", async ({ page }) => {
@@ -223,12 +216,58 @@ test.describe("Spectus workflow runs page", () => {
         await has_nothing_foreign();
     });
 
+    test("the page is empty until somebody signs in and chooses their repository, and remembers it", async ({
+        page,
+    }) => {
+        const requested = [];
+        page.on("request", (request) => {
+            if (/githubusercontent|api\.github/.test(request.url())) requested.push(request.url());
+        });
+        await setupDataMocks(page);
+        await fixClock(page);
+        const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+        await page.route("https://api.github.com/user", (route) =>
+            route.fulfill(
+                route.request().method() === "OPTIONS"
+                    ? { status: 204, headers: cors }
+                    : { status: 200, headers: cors, json: { id: 583231, login: "octocat" } }
+            )
+        );
+        await page.route("https://avatars.githubusercontent.com/**", (route) => route.fulfill({ status: 404 }));
+
+        await page.goto("/");
+        await expect(page.locator(".no-source")).toBeVisible();
+        await expect(page.locator("#repository_selector")).toBeHidden();
+        expect(requested).toEqual([]);
+
+        await page.locator(".no-source a").click();
+        await page.locator("#account_btn").click();
+        await page.locator("#token").fill("ghp_made_up");
+        await page.locator("#token").press("Enter");
+        await expect(page.locator("#account_dialog")).toBeHidden();
+        await page.locator("#source_suggestion").click();
+        await expect(page.locator("#source_status")).toHaveText(
+            "Records of 5 repositories, last scanned 30 minutes ago"
+        );
+
+        await page.locator(".site-tab", { hasText: "actions" }).click();
+        await waitForPlotsToRender(page);
+        await expect(page.locator("#data_status")).toHaveText(
+            "Records of octocat/conspectus-data, last scanned 30 minutes ago"
+        );
+        await expect(page.locator("#account_btn")).toHaveText("octocat");
+        await page.goto("/");
+        await waitForPlotsToRender(page);
+    });
+
     test("the page says so when there are no records", async ({ page }) => {
         await page.route("https://raw.githubusercontent.com/**", (route) =>
             route.fulfill({ status: 404, headers: { "access-control-allow-origin": "*" }, body: "" })
         );
         await page.goto("/?source=someone");
-        await expect(page.locator("#data_status")).toHaveText("someone/spectus-data has no records for this page.");
-        await expect(page.locator("#over_time_plot")).toHaveText("someone/spectus-data has no records for this page.");
+        await expect(page.locator("#data_status")).toHaveText("someone/conspectus-data has no records for this page.");
+        await expect(page.locator("#over_time_plot")).toHaveText(
+            "someone/conspectus-data has no records for this page."
+        );
     });
 });

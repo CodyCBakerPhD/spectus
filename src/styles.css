@@ -64,6 +64,10 @@ body {
     margin: 0;
     padding: 0;
     -webkit-font-smoothing: antialiased;
+    /* The footer stays at the bottom where the page is shorter than the window */
+    display: flex;
+    flex-direction: column;
+    min-height: 100vh;
 }
 
 /* ── Site header ── */
@@ -221,6 +225,159 @@ body {
 }
 
 /* ── Page content ── */
+/* Who is signed in, or an invitation to */
+.account-btn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
+    padding: 3px 10px;
+    font: inherit;
+    font-size: 0.85rem;
+    color: rgba(255, 255, 255, 0.75);
+    background: none;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    border-radius: var(--radius);
+    cursor: pointer;
+    transition: color 0.2s, border-color 0.2s;
+}
+
+.account-btn:hover,
+.account-btn:focus-visible {
+    color: #fff;
+    border-color: var(--color-accent);
+}
+
+.account-btn img {
+    border-radius: 50%;
+}
+
+.account-dialog {
+    margin: auto;
+    padding: 20px 24px;
+    max-width: min(420px, calc(100vw - 24px));
+    color: var(--color-text);
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    /* A tooltip may reach over its edge */
+    overflow: visible;
+}
+
+.account-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.5);
+}
+
+.account-dialog h2 {
+    margin: 0 24px 14px 0;
+    font-size: 1.1rem;
+    font-weight: 600;
+}
+
+.account-dialog form,
+.account-dialog #signed_in:not([hidden]) {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 12px;
+}
+
+.account-dialog form[hidden] {
+    display: none;
+}
+
+.account-dialog a {
+    color: var(--color-accent);
+}
+
+.account-close-btn {
+    position: absolute;
+    top: 8px;
+    right: 10px;
+    padding: 2px 8px;
+    font-size: 1.3rem;
+    line-height: 1;
+    color: var(--color-text-secondary);
+    background: none;
+    border: none;
+    cursor: pointer;
+}
+
+.account-problem {
+    margin: 0;
+    color: #d03b3b;
+}
+
+.account-problem:empty {
+    display: none;
+}
+
+.action-btn {
+    padding: 5px 14px;
+    font: inherit;
+    font-size: 0.9rem;
+    text-decoration: none;
+    color: #fff;
+    background: var(--color-accent-hover);
+    border: 1px solid transparent;
+    border-radius: var(--radius);
+    cursor: pointer;
+}
+
+[data-theme="dark"] .action-btn {
+    color: #10182b;
+}
+
+.action-btn:disabled {
+    opacity: 0.6;
+    cursor: default;
+}
+
+.action-btn.action-btn-quiet {
+    color: var(--color-text);
+    background: none;
+    border-color: var(--color-border);
+}
+
+.action-btn-quiet:hover,
+.action-btn-quiet:focus-visible {
+    border-color: var(--color-accent);
+}
+
+.action-btn[hidden],
+.site-github-link[hidden] {
+    display: none;
+}
+
+/* Nothing above it pushes it down as the totals do on the actions tab */
+#source_form {
+    margin-top: 24px;
+}
+
+#source_status {
+    margin: 14px 0 40px;
+}
+
+/* Before a data repository is set, there is nothing on the tab but where to do so */
+.page-content.is-empty > :not(.no-source),
+.page-content:not(.is-empty) > .no-source {
+    display: none;
+}
+
+.no-source {
+    margin: 80px auto;
+    text-align: center;
+    color: var(--color-text-secondary);
+}
+
+.no-source a {
+    color: var(--color-accent);
+}
+
+.page-content:not([hidden]) {
+    flex: 1 0 auto;
+}
+
 .page-content {
     padding: 0 20px;
     /* A tooltip is laid out even while it is not shown, and may reach past the edge of a narrow screen. */
@@ -416,7 +573,8 @@ input[type="checkbox"] {
     height: 15px;
 }
 
-input[type="text"] {
+input[type="text"],
+input[type="password"] {
     font-family: var(--font-main);
     font-size: 0.85em;
     padding: 4px 6px;
@@ -430,7 +588,9 @@ input[type="text"] {
 }
 
 input[type="text"]:hover,
-input[type="text"]:focus {
+input[type="text"]:focus,
+input[type="password"]:hover,
+input[type="password"]:focus {
     border-color: var(--color-accent);
 }
 

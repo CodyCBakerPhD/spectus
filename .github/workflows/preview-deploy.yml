@@ -1,8 +1,9 @@
 name: Preview deploy
 
-# Publishes the site built by `preview.yml`. A pull request from a fork only
-# gets a read-only token, so the build cannot push to `gh-pages` itself;
-# `workflow_run` always runs this file as it is on `main`, with write access.
+# Publishes the site built by `preview.yml`, unless it is from a fork. What a
+# pull request runs gets a read-only token, so the build does not push to
+# `gh-pages` itself; `workflow_run` always runs this file as it is on `main`,
+# with write access.
 #
 # Nothing from the pull request is executed here: its build is copied to
 # `gh-pages` as files, and the pull request number it reports is checked
@@ -24,7 +25,11 @@ concurrency:
 
 jobs:
   deploy-preview:
-    if: github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+    # Not from a fork: a preview is served from the same origin as the site itself, where it could read the token of whoever
+    # is signed in there
+    if: >-
+      github.event.workflow_run.event == 'pull_request' && github.event.workflow_run.conclusion == 'success'
+      && github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-latest
     permissions:
       actions: read

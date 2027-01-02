@@ -73,8 +73,9 @@ type Route = [matches: (url: string) => boolean, respond: Responder];
 export const ok = (body: string): Response => new Response(body, { status: 200, statusText: "OK" });
 export const not_found = (): Response => new Response("", { status: 404, statusText: "Not Found" });
 
-/** The repository the page reads from unless it is told otherwise. */
-export const SOURCE = "con/spectus-data";
+/** The repository that was saved on the con/figure tab, unless a test says otherwise. */
+export const SOURCE = "con/conspectus-data";
+export const SOURCE_KEY = "spectus.data_repository";
 
 /** The path of a file within the source it is requested from, by default the usual one. */
 export const data_path = (url: string, source = SOURCE): string => url.slice(`${source_url(source)}/`.length);
@@ -150,6 +151,10 @@ export interface PageOptions {
     url?: string;
     /** A theme stored from an earlier visit. */
     theme?: "dark" | "light";
+    /** The repository saved on an earlier visit; null for none. */
+    source?: string | null;
+    /** What the browser kept of an earlier visit, by key. */
+    kept?: { session?: Record<string, string>; local?: Record<string, string> };
     /** The browser's own preference, offered through matchMedia; absent by default, as in jsdom. */
     prefers_dark?: boolean;
     /** Runs once the page has started and before its data has loaded. */
@@ -223,6 +228,13 @@ export function install_environment(): void {
     Element.prototype.scrollIntoView = function (this: Element, options?: unknown) {
         scrolled_to.call(this, options);
     } as any;
+    HTMLDialogElement.prototype.showModal = function () {
+        this.open = true;
+    };
+    HTMLDialogElement.prototype.close = function () {
+        this.open = false;
+        this.dispatchEvent(new Event("close"));
+    };
     window.requestAnimationFrame = ((callback: FrameRequestCallback) => {
         callback(0);
         return 0;
@@ -231,7 +243,6 @@ export function install_environment(): void {
         __APP_VERSION__: "1.2.3",
         __GIT_HASH__: "abcdef12",
         __REPOSITORY__: "con/spectus",
-        __DATA_REPOSITORY__: SOURCE,
     });
 }
 
@@ -269,10 +280,21 @@ export async function after_each(): Promise<void> {
  * Opens the page: a fresh instance of src/main.ts against a fresh copy of the markup, with the load-time events
  * fired, and waits for it to render.
  */
-export async function load_page({ url = "/", theme, prefers_dark, before_load }: PageOptions = {}): Promise<void> {
+export async function load_page({
+    url = "/",
+    theme,
+    source = SOURCE,
+    kept,
+    prefers_dark,
+    before_load,
+}: PageOptions = {}): Promise<void> {
     window.history.replaceState({}, "", url);
     localStorage.clear();
+    sessionStorage.clear();
     if (theme) localStorage.setItem("theme", theme);
+    if (source !== null) localStorage.setItem(SOURCE_KEY, source);
+    for (const [key, value] of Object.entries(kept?.session ?? {})) sessionStorage.setItem(key, value);
+    for (const [key, value] of Object.entries(kept?.local ?? {})) localStorage.setItem(key, value);
     if (prefers_dark !== undefined) install_media_query(prefers_dark);
     document.documentElement.classList.add("preload");
     document.documentElement.removeAttribute("data-theme");
@@ -305,6 +327,11 @@ export function change(id: string, value: string): void {
     const element = by_id<HTMLSelectElement | HTMLInputElement>(id);
     element.value = value;
     element.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+/** Submits a form, as its button or the Enter key does. */
+export function submit(id: string): void {
+    by_id(id).dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
 }
 
 /** Checks or unchecks a checkbox and fires its change event. */
