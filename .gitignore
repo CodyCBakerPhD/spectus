@@ -1,2 +1,15 @@
 __pycache__/
 *.pyc
+
+# PyCharm
+.idea/*
+
+# Web app
+node_modules/
+dist/
+storybook-static/
+playwright-report/
+playwright-report-chromatic/
+playwright-report-visual/
+test-results/
+coverage/
