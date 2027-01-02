@@ -1259,6 +1259,36 @@ input[type="password"]:focus {
     color: #1a1a2e;
 }
 
+.is-problem {
+    color: var(--color-problem);
+}
+
+/* Why a ping did not work, which can be long */
+.keepalive-error {
+    min-width: 24ch;
+    max-width: 42ch;
+    margin-top: 2px;
+    font-size: 0.9em;
+    color: var(--color-text-secondary);
+    white-space: normal;
+    overflow-wrap: anywhere;
+}
+
+/* The link to the section is at its edge, and the line may take all of its width */
+#keepalive {
+    padding-left: 30px;
+    padding-right: 30px;
+}
+
+#keepalive_status {
+    font-size: 0.9rem;
+    text-align: center;
+}
+
+#keepalive_status a {
+    color: var(--color-link);
+}
+
 /* ── Status grid legend ──
    Drawn by the page rather than by Plotly, as labeled swatches above the grid,
    so that every cell state is named and none is told by color alone. */

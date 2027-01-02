@@ -1,9 +1,10 @@
 import rawHTML from "../src/index.html?raw";
 import { latest_records, parse_jsonl } from "../src/data.ts";
 import { format_count, format_duration, format_percent } from "../src/format.ts";
+import { kept_workflows, render_keepalive_table, render_remarks, summarize_keepalive } from "../src/keepalive.ts";
 import { filter_runs, outcome_of, totals, workflow_statuses } from "../src/stats.ts";
 import { outcome_badge, render_sortable_table, render_totals, repository_link } from "../src/tables.ts";
-import { DATA_FILES, GENERATED_AT } from "../src/sample-data.ts";
+import { DATA_FILES, GENERATED_AT, KEEPALIVE_FILE } from "../src/sample-data.ts";
 
 export default {
     title: "Spectus/Sections",
@@ -100,6 +101,30 @@ function renderStatusTable(theme) {
 
 export const StatusTableDark = { name: "Status Table – Dark", ...renderStatusTable("dark") };
 export const StatusTableLight = { name: "Status Table – Light", ...renderStatusTable("light") };
+
+// ── Keepalive table ───────────────────────────────────────────────────────────
+
+const KEPT = kept_workflows(
+    KEEPALIVE_FILE.trim()
+        .split("\n")
+        .flatMap((line) => Object.values(JSON.parse(line))),
+    "all",
+    END
+);
+
+function renderKeepaliveTable(theme) {
+    return {
+        render: themed(theme, extractSections(rawHTML, "#keepalive", ".view-section:has(#keepalive_table)")),
+        play: async ({ canvasElement }) => {
+            render_remarks(canvasElement.querySelector("#keepalive_status"), summarize_keepalive(KEPT, END));
+            const options = { now: END, has_links: false };
+            render_keepalive_table(canvasElement.querySelector("#keepalive_table"), KEPT, options);
+        },
+    };
+}
+
+export const KeepaliveTableDark = { name: "Keepalive Table – Dark", ...renderKeepaliveTable("dark") };
+export const KeepaliveTableLight = { name: "Keepalive Table – Light", ...renderKeepaliveTable("light") };
 
 // ── Outcome badges ────────────────────────────────────────────────────────────
 

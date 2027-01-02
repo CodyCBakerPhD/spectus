@@ -1,6 +1,6 @@
 {
     "name": "spectus",
-    "version": "0.4.0",
+    "version": "0.5.0",
     "description": "Metaview of cross-org GitHub status for maintenance purposes.",
     "private": true,
     "type": "module",

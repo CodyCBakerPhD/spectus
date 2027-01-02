@@ -109,14 +109,18 @@ export function render_sortable_table<Row>(
     render();
 }
 
-/** A run outcome as a badge: its status color, an icon, and its label. */
-export function outcome_badge(outcome: Outcome): string {
+/** Some label as a badge, with the status color and the icon of a run outcome. */
+export function badge(outcome: Outcome, label: string): string {
     return (
         `<span class="outcome-badge outcome-${outcome}" data-icon="${OUTCOME_ICONS[outcome]}">` +
-        `${escape_html(OUTCOME_LABELS[outcome])}</span>`
+        `${escape_html(label)}</span>`
     );
 }
 
+/** A run outcome as a badge: its status color, an icon, and its label. */
+export const outcome_badge = (outcome: Outcome): string => badge(outcome, OUTCOME_LABELS[outcome]);
+
+const WORKFLOW_PATH = /^\.github\/workflows\/([\w.-]+\.ya?ml)$/;
 const RUN_URL = /^https:\/\/github\.com\/[\w-]+\/(?!\.{1,2}\/)[\w.-]+\/actions\/runs\/\d+$/;
 
 function link(href: string, text: string, title_attribute: string): string {
@@ -137,6 +141,13 @@ export function run_link(run: WorkflowRun, text: string, title: string): string 
 export function repository_link(run: WorkflowRun): string {
     if (!RUN_URL.test(run.url)) return `<span>${escape_html(run.repository)}</span>`;
     return link(`https://github.com/${run.repository}`, run.repository, "");
+}
+
+/** A link to the runs of a workflow on GitHub, or only its name if its path is not that of a workflow file. */
+export function workflow_link(repository: string, path: string, name: string): string {
+    const file = WORKFLOW_PATH.exec(path)?.[1];
+    if (!file) return `<span>${escape_html(name)}</span>`;
+    return link(`https://github.com/${repository}/actions/workflows/${file}`, name, "");
 }
 
 /** The headline numbers of the selection, as a row of labeled columns; dashes while they are not known. */

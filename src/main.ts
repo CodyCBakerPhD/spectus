@@ -5,7 +5,16 @@
 
 import Plotly from "plotly.js-dist-min";
 import { init_configure } from "./configure.js";
-import { data_files, latest_records, type Manifest, months_between, RunLoader, select_repositories } from "./data.js";
+import {
+    data_files,
+    latest_records,
+    type Manifest,
+    months_between,
+    type ParsedKeepalive,
+    RunLoader,
+    select_repositories,
+} from "./data.js";
+import { kept_workflows, render_keepalive_table, render_remarks, summarize_keepalive } from "./keepalive.js";
 import {
     escape_html,
     format_average,
@@ -62,6 +71,7 @@ declare const __GIT_HASH__: string;
 declare const __REPOSITORY__: string;
 
 const DAY_MS = 86400000;
+const KEEPALIVE_GUIDE = "https://github.com/CodyCBakerPhD/spectus-scan/blob/main/docs/keepalive.md";
 const PERIODS = ["7", "30", "90", "365"];
 const AGGREGATIONS: Aggregation[] = ["daily", "weekly", "monthly"];
 const LANES: Lanes[] = ["none", "organization", "repository", "workflow"];
@@ -132,6 +142,10 @@ let loader: RunLoader | null = null;
 let manifest: Manifest | null = null;
 /** Why there is nothing to show, if something failed to load. */
 let load_error: string | null = null;
+/** What was done to keep schedules alive; null while that is not known, or if it cannot be loaded. */
+let keepalive: ParsedKeepalive | null = null;
+let keepalive_failed = false;
+let keepalive_loaded: Promise<void> = Promise.resolve();
 /** Which part of the current selection failed to load, if only a part did. */
 let missing_data: string | null = null;
 /** The runs of the current selection and period, before the event filter; null until loaded. */
@@ -474,6 +488,8 @@ async function load(is_superseded: () => boolean): Promise<void> {
     if (!manifest) {
         selection_runs = null;
         missing_data = null;
+        keepalive = null;
+        keepalive_failed = false;
         const is_named = injection?.sample_data || parse_source(state.source);
         load_error = is_named ? null : not_a_source(state.source);
         render_all();
@@ -482,7 +498,8 @@ async function load(is_superseded: () => boolean): Promise<void> {
         if (is_superseded()) return;
         manifest = loaded;
         populate_repositories(manifest);
-    }
+        keepalive_loaded = load_keepalive(manifest, loader);
+    } else if (keepalive_failed) keepalive_loaded = load_keepalive(manifest, loader);
     const { start, end } = window_of(manifest);
     const repositories = select_repositories(manifest, state.repository);
     const paths = data_files(manifest, repositories, months_between(start, end));
@@ -504,6 +521,21 @@ async function load(is_superseded: () => boolean): Promise<void> {
     selection_runs = nothing_loaded ? null : organization_runs.filter((run) => selected.has(run.repository));
     populate_events(selection_runs ?? []);
     render_all();
+}
+
+/** Loads what was done to keep schedules alive, which nothing else on the page waits for. */
+async function load_keepalive(current: Manifest, from: RunLoader): Promise<void> {
+    if (!current.keepalive_at) return;
+    let loaded: ParsedKeepalive | null = null;
+    try {
+        loaded = await from.keepalive();
+    } catch (error) {
+        console.error(error);
+    }
+    if (manifest !== current) return;
+    keepalive = loaded;
+    keepalive_failed = loaded === null;
+    render_keepalive();
 }
 
 /** What to say when a part of the records could not be loaded or read, if one could not. */
@@ -648,8 +680,7 @@ function render_tables() {
 
     const status_table = document.getElementById("status_table");
     if (status_table) {
-        // The sample runs are as old as they were when they were made up
-        const now = current && injection?.sample_data ? new Date(current.generated_at) : new Date();
+        const now = moment_of(current);
         const statuses = workflow_statuses(runs).filter(
             (status) => state.status_show === "all" || outcome_of(status.latest) === "failed"
         );
@@ -802,6 +833,41 @@ function render_tables() {
     }
 }
 
+/** The moment "how long ago" counts from: the sample records are as old as they were when they were made up. */
+function moment_of(current: Manifest | null): Date {
+    return current && injection?.sample_data ? new Date(current.generated_at) : new Date();
+}
+
+/** Shows which schedules are kept alive, whatever the period: only the last ping of each is known. */
+function render_keepalive() {
+    const status = document.getElementById("keepalive_status");
+    const table = document.getElementById("keepalive_table");
+    if (!status || !table) return;
+    const now = moment_of(manifest);
+    const workflows = keepalive ? kept_workflows(keepalive.records, state.repository, now) : [];
+    table.hidden = workflows.length === 0;
+    const unreadable = keepalive?.unreadable ?? 0;
+    const problems = [
+        ...(keepalive_failed ? ["failed to load"] : []),
+        ...(unreadable ? [`${format_count(unreadable)} could not be read`] : []),
+    ].map((text) => ({ text, is_problem: true }));
+    if (workflows.length || problems.length) {
+        const remarks = workflows.length ? summarize_keepalive(workflows, now) : [];
+        render_remarks(status, [...remarks, ...problems]);
+        render_keepalive_table(table, workflows, { now, has_links: !injection?.sample_data });
+    } else if (manifest && (keepalive || !manifest.keepalive_at)) {
+        // There may be schedules that are not
+        status.textContent = "No schedules are kept alive";
+        if (manifest.keepalive_at) return;
+        const link = document.createElement("a");
+        link.href = KEEPALIVE_GUIDE;
+        link.target = "_blank";
+        link.rel = "noopener";
+        link.textContent = "Set up";
+        status.append(". ", link);
+    } else status.textContent = load_error ? "—" : "Loading…";
+}
+
 /** What the line under the totals says: what went wrong, or how recent the records are. */
 function status_text(): string {
     if (load_error) return load_error;
@@ -818,6 +884,7 @@ function render_all() {
     set_status(status_text());
     render_plots();
     render_tables();
+    render_keepalive();
 }
 
 /** Goes over to the repository that was just saved, from whichever the address named. */
@@ -880,8 +947,13 @@ function follow_hash_when_loaded(loaded: Promise<void>) {
         window.addEventListener(type, note, { once: true, passive: true });
     }
     const section = document.getElementById(window.location.hash.slice(1));
-    void loaded.then(() => {
+    const scroll = () => {
         if (section && !has_moved) section.scrollIntoView();
+    };
+    void loaded.then(() => {
+        scroll();
+        // And again once the last section is there, which may take longer
+        if (manifest?.keepalive_at && !keepalive && !keepalive_failed) void keepalive_loaded.then(scroll);
     });
 }
 

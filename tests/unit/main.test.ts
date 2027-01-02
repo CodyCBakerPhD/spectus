@@ -31,7 +31,7 @@ import {
 import { latest_records, parse_jsonl } from "../../src/data.js";
 import { format_count, format_percent } from "../../src/format.js";
 import { filter_runs, totals as compute_totals } from "../../src/stats.js";
-import { DATA_FILES, GENERATED_AT, MANIFEST } from "../../src/sample-data.js";
+import { DATA_FILES, GENERATED_AT, KEEPALIVE_FILE, MANIFEST } from "../../src/sample-data.js";
 
 // The stub is taken from the global the harness keeps it in (see PLOTLY_STUB_GLOBAL)
 vi.mock("plotly.js-dist-min", () => ({ default: (globalThis as any).__page_harness_plotly__ }));
@@ -85,7 +85,7 @@ describe("page load", () => {
 
     it("loads only the months the period reaches", async () => {
         await load_page();
-        const files = fetched_urls().filter((url) => url.endsWith(".jsonl"));
+        const files = fetched_urls().filter((url) => /\/\d+\.jsonl$/.test(url));
         expect(files).toHaveLength(4);
         expect(files.every((url) => /\/(202609|202610)\.jsonl$/.test(url))).toBe(true);
     });
@@ -124,7 +124,10 @@ describe("page load", () => {
     });
 
     it("links each repository and its latest run to GitHub", async () => {
-        serve(/\.jsonl$/, (url) => new Response(DATA_FILES[data_path(url)].replaceAll("github.invalid", "github.com")));
+        serve(
+            /\d\.jsonl$/,
+            (url) => new Response(DATA_FILES[data_path(url)].replaceAll("github.invalid", "github.com"))
+        );
         await load_page();
         const repository = query<HTMLAnchorElement>("#status_table tbody tr td:nth-child(1) a");
         expect(repository.href).toBe("https://github.com/sample-org/api-server");
@@ -484,7 +487,7 @@ describe("URL", () => {
 // ── Source ───────────────────────────────────────────────────────────────────
 
 describe("source", () => {
-    const OTHER = { ...MANIFEST, repositories: { "other/tool": ["202610"] } };
+    const OTHER = { ...MANIFEST, keepalive_at: null, repositories: { "other/tool": ["202610"] } };
     const run = { ...ALL_RUNS[ALL_RUNS.length - 1], id: 1, repository: "other/tool" };
     const serve_other = (source: string) => {
         serve(`${source}/refs/heads/viewer/manifest.json`, JSON.stringify(OTHER));
@@ -704,7 +707,7 @@ describe("failures", () => {
         expect(by_id("data_status").textContent).toBe("Failed to load the workflow runs.");
         expect(by_id("grid_plot").textContent).toBe("Failed to load the workflow runs.");
 
-        serve(/\.jsonl$/, (url) => new Response(DATA_FILES[data_path(url)]));
+        serve(/\d\.jsonl$/, (url) => new Response(DATA_FILES[data_path(url)]));
         choose("period", "7");
         await settle();
         expect(by_id("data_status").textContent).toMatch(/^Records of con\/conspectus-data, last scanned/);
@@ -782,5 +785,106 @@ describe("?test&sample_data=true", () => {
         await load_page({ url: "/?test" });
         expect(data_path(fetched_urls()[0])).toBe("manifest.json");
         expect(by_id("data_status").textContent).toMatch(/^Records of con\/conspectus-data, last scanned/);
+    });
+});
+
+describe("keepalive", () => {
+    const status = () => by_id("keepalive_status");
+    const table = () => by_id("keepalive_table");
+    const rows = () => Array.from(table().querySelectorAll("tbody tr"), (row) => row.textContent);
+    const is_problem = () => status().querySelector(".is-problem") !== null;
+
+    // The sample records are of 2026, and so long overdue, except where they are asked for as such
+    it("shows the last ping of every scheduled workflow, whatever the period", async () => {
+        await load_page({ url: "/?period=7" });
+        expect(status().textContent).toMatch(
+            /^6 workflows in 5 repositories, last pinged .+ ago, 1 failed, 5 overdue$/
+        );
+        expect(is_problem()).toBe(true);
+        expect(rows()).toHaveLength(6);
+        expect(rows().join("\n")).toMatch(/^sample-org\/archiveMonthly check.+FailedResource not accessible/m);
+        expect(Array.from(table().querySelectorAll("a"), (link) => link.href)).toContain(
+            "https://github.com/sample-org/archive/actions/workflows/check.yml"
+        );
+        choose("period", "90");
+        await settle();
+        expect(rows()).toHaveLength(6);
+        expect(fetched_urls().filter((url) => url.endsWith("/keepalive.jsonl"))).toHaveLength(1);
+    });
+
+    it("follows the selected repository", async () => {
+        await load_page();
+        change("repository_selector", "sample-lab");
+        await settle();
+        expect(status().textContent).toMatch(/^3 workflows in 2 repositories, last pinged/);
+        change("repository_selector", "sample-org/schema");
+        await settle();
+        expect([status().textContent, table().hidden, is_problem()]).toEqual([
+            "No schedules are kept alive",
+            true,
+            false,
+        ]);
+    });
+
+    it("links nowhere, and counts from when they were made up, for the sample records", async () => {
+        await load_page({ url: "/?test&sample_data=true" });
+        expect(status().textContent).toBe("6 workflows in 5 repositories, last pinged 3 days ago, 1 failed");
+        expect(table().querySelector("a")).toBeNull();
+    });
+
+    it("says where to set it up if it is not", async () => {
+        serve("manifest.json", JSON.stringify({ ...MANIFEST, keepalive_at: undefined }));
+        await load_page();
+        expect([status().textContent, table().hidden, is_problem()]).toEqual([
+            "No schedules are kept alive. Set up",
+            true,
+            false,
+        ]);
+        expect(status().querySelector("a")!.href).toMatch(/spectus-scan\/blob\/main\/docs\/keepalive\.md$/);
+        expect(fetched_urls().some((url) => url.endsWith("/keepalive.jsonl"))).toBe(false);
+    });
+
+    it("does without it if it cannot be loaded or read, and leaves the rest as it is", async () => {
+        serve("keepalive.jsonl", not_found);
+        await load_page();
+        expect([status().textContent, table().hidden, is_problem()]).toEqual(["failed to load", true, true]);
+        expect(totals()[0][1]).not.toBe("—");
+        serve("keepalive.jsonl", "{}\n");
+        await load_page();
+        expect([status().textContent, is_problem()]).toEqual(["1 could not be read", true]);
+        serve("keepalive.jsonl", `${KEEPALIVE_FILE}{}\n`);
+        await load_page();
+        expect(status().textContent).toMatch(/ overdue, 1 could not be read$/);
+    });
+
+    it("is asked for again with the next selection if it could not be loaded", async () => {
+        serve("keepalive.jsonl", not_found);
+        await load_page();
+        serve("keepalive.jsonl", KEEPALIVE_FILE);
+        change("repository_selector", "sample-lab");
+        await settle();
+        expect(rows()).toHaveLength(3);
+        change("repository_selector", "all");
+        await settle();
+        expect(fetched_urls().filter((url) => url.endsWith("/keepalive.jsonl"))).toHaveLength(2);
+    });
+
+    it("waits for nothing else, and nothing else for it but a link to a section", async () => {
+        const release = hold(/keepalive\.jsonl$/);
+        await load_page({ url: "/#keepalive" });
+        expect(scrolled_to).toHaveBeenCalledTimes(1);
+        expect([status().textContent, table().hidden]).toEqual(["Loading…", true]);
+        expect(totals()[0][1]).not.toBe("—");
+        release();
+        await settle();
+        expect(rows()).toHaveLength(6);
+        // The page has grown since
+        expect(scrolled_to).toHaveBeenCalledTimes(2);
+    });
+
+    it("is not known where there are no records", async () => {
+        serve("manifest.json", not_found);
+        await load_page();
+        expect([status().textContent, table().hidden]).toEqual(["—", true]);
     });
 });
