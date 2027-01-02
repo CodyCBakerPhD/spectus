@@ -11,7 +11,3 @@ What it shows is recorded in a repository such as [spectus-data](https://github.
 
 Anyone can make one of their own from [spectus-template](https://github.com/CodyCBakerPhD/spectus-template) and look at it on the same page: `?source=dandi` shows the records of `dandi/spectus-data`, and `?source=owner/repository` those of a repository by any other name.
 The source can also be changed in the page's settings.
-
-## Workflows
-
-- [Keepalive for scheduled workflows](docs/keepalive_scheduled_workflows/README.md) re-enables scheduled workflows across every repository we can push to so GitHub does not disable them for inactivity.
