@@ -53,6 +53,21 @@ export function new_source_url(): string {
     return `https://github.com/new?${new URLSearchParams(fields)}`;
 }
 
+/**
+ * Where GitHub makes a token that can change a data repository, with all but the choice of that repository filled in:
+ * GitHub takes no more than its owner from the address.  Without one, the token is for whoever makes it.
+ */
+export function new_token_url(repository: string | null): string {
+    const fields = {
+        name: "con/spectus",
+        description: "For con/spectus, to change what the data repository scans.",
+        ...(repository ? { target_name: repository.split("/")[0] } : {}),
+        expires_in: "90",
+        contents: "write",
+    };
+    return `https://github.com/settings/personal-access-tokens/new?${new URLSearchParams(fields)}`;
+}
+
 /** What to say about some text that names no repository. */
 export function not_a_source(text: string): string {
     return `"${text}" is not the name of a GitHub repository.`;

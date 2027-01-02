@@ -259,6 +259,15 @@ averaged over those hours, days, or weeks.">i</span>
     </form>
     <p id="source_status" class="data-status" role="status"></p>
     <p id="source_notice" class="data-status"></p>
+    <section id="token_help" class="token-help" aria-labelledby="token_help_title" tabindex="-1">
+        <h2 id="token_help_title">Token for signing in</h2>
+        <ol>
+            <li><a id="new_token_link" target="_blank" rel="noopener">Create a token</a> at GitHub, where its name, owner, expiration, and permission are filled in.</li>
+            <li>Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong>, and then only <strong id="token_repository"></strong>.</li>
+            <li>Under <strong>Permissions</strong>, check that there is <strong>Contents: Read and write</strong>, and nothing else but the <strong>Metadata: Read-only</strong> that GitHub adds.</li>
+            <li>Generate the token, copy it, and <button type="button" id="token_sign_in_btn" class="link-btn">sign in</button> with it.</li>
+        </ol>
+    </section>
     </div>
     <dialog id="account_dialog" class="account-dialog" aria-labelledby="account_title">
         <button type="button" id="account_close_btn" class="account-close-btn" aria-label="Close" title="Close">×</button>
@@ -266,11 +275,10 @@ averaged over those hours, days, or weeks.">i</span>
         <form id="sign_in_form">
             <div class="SubControllerContainer">
                 <label for="token">Token:</label>
-                <span class="info-icon info-icon-wide" data-tooltip="A personal access token, which is sent to GitHub alone.
-It needs no scope to say who you are." tabindex="0" role="img" aria-label="Token: A personal access token, which is sent to GitHub alone. It needs no scope to say who you are.">i</span>
+                <span class="info-icon info-icon-wide" data-tooltip="A personal access token, which is sent to GitHub alone" tabindex="0" role="img" aria-label="Token: A personal access token, which is sent to GitHub alone">i</span>
                 <input type="password" id="token" spellcheck="false" autocomplete="off" required autofocus />
-                <a href="https://github.com/settings/tokens/new?description=con%2Fspectus" target="_blank" rel="noopener">Create one</a>
             </div>
+            <a id="token_help_link" data-on-tab="figure" href="?tab=figure#token_help">How to create one</a>
             <div class="SubControllerContainer">
                 <input type="checkbox" id="stay_signed_in" />
                 <label for="stay_signed_in">Stay signed in</label>

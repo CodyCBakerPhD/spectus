@@ -383,6 +383,53 @@ body {
     margin: 14px 0;
 }
 
+.token-help {
+    max-width: 640px;
+    box-sizing: border-box;
+    margin: 24px auto;
+    padding: 16px 24px;
+    font-size: 0.95rem;
+    line-height: 1.5;
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: var(--radius);
+    scroll-margin-top: calc(var(--header-height, 0px) + 12px);
+}
+
+.token-help h2 {
+    margin: 0 0 8px;
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+
+.token-help ol {
+    margin: 0;
+    padding-left: 22px;
+}
+
+.token-help li + li {
+    margin-top: 6px;
+}
+
+.token-help strong {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.token-help a,
+.link-btn {
+    color: var(--color-link);
+}
+
+.link-btn {
+    padding: 0;
+    font: inherit;
+    text-decoration: underline;
+    background: none;
+    border: none;
+    cursor: pointer;
+}
+
 /* Before a data repository is set, there is nothing on the tab but where to do so */
 .page-content.is-empty > :not(.no-source),
 .page-content:not(.is-empty) > .no-source {

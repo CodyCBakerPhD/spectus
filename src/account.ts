@@ -41,7 +41,17 @@ export function init_account(): void {
     const submit = by_id<HTMLButtonElement>("sign_in_btn");
     let attempt: AbortController | null = null;
 
-    by_id("account_btn").addEventListener("click", () => dialog.showModal());
+    for (const id of ["account_btn", "token_sign_in_btn"]) {
+        by_id(id).addEventListener("click", () => dialog.showModal());
+    }
+    by_id("token_help_link").addEventListener("click", (event) => {
+        const help = by_id("token_help");
+        if (help.closest<HTMLElement>("[data-tab]")!.hidden) return;
+        // It is on the tab that is open, behind the dialog
+        event.preventDefault();
+        dialog.close();
+        help.focus();
+    });
     by_id("account_close_btn").addEventListener("click", () => dialog.close());
     // On the backdrop, which counts as the dialog itself, if the press began there, too
     const is_beside = (event: MouseEvent): boolean => {

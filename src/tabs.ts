@@ -17,8 +17,11 @@ export function link_tabs(search: string): void {
         const value = parameters.get(name)!;
         return value ? `${name}=${encodeURIComponent(value)}` : name;
     });
-    for (const link of tab_links()) {
-        link.href = `?${[...kept, `tab=${encodeURIComponent(link.dataset.tab!)}`].join("&")}`;
+    const address = (tab: string) => `?${[...kept, `tab=${encodeURIComponent(tab)}`].join("&")}`;
+    for (const link of tab_links()) link.href = address(link.dataset.tab!);
+    // Those to something on a tab
+    for (const link of document.querySelectorAll<HTMLAnchorElement>("a[data-on-tab]")) {
+        link.href = address(link.dataset.onTab!) + link.hash;
     }
 }
 

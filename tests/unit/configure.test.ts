@@ -78,6 +78,53 @@ describe("the con/figure tab", () => {
         });
     });
 
+    it("says how to make a token for the data repository, and for nothing else", async () => {
+        const steps = () => by_id("token_help").textContent!.replace(/\s+/g, " ");
+        const link = () => new URL(by_id<HTMLAnchorElement>("new_token_link").href);
+        await load_page({ url: FIGURE, source: null });
+        expect(steps()).toContain("Only select repositories, and then only your data repository.");
+        expect(link().origin + link().pathname).toBe("https://github.com/settings/personal-access-tokens/new");
+        // GitHub takes no name over 40 characters, and gives every permission that is named
+        expect(Object.fromEntries(link().searchParams)).toEqual({
+            name: "con/spectus",
+            description: "For con/spectus, to change what the data repository scans.",
+            expires_in: "90",
+            contents: "write",
+        });
+
+        await save("dandi/records");
+        expect(steps()).toContain("Only select repositories, and then only dandi/records.");
+        expect(link().searchParams.get("target_name")).toBe("dandi");
+
+        await save("");
+        serve(USER, answer(200, OCTOCAT));
+        by_id("token_sign_in_btn").click();
+        expect(dialog().open).toBe(true);
+        by_id<HTMLInputElement>("token").value = "github_pat_good";
+        submit("sign_in_form");
+        await settle();
+        expect(steps()).toContain("only octocat/conspectus-data.");
+        expect(link().searchParams.get("target_name")).toBe("octocat");
+    });
+
+    it("is where the dialog leads for a token, from any tab", async () => {
+        const help = () => by_id<HTMLAnchorElement>("token_help_link");
+        await load_page({ url: "/?source=dandi" });
+        expect(help().getAttribute("href")).toBe("?source=dandi%2Fconspectus-data&tab=figure#token_help");
+        const followed = () => {
+            by_id("account_btn").click();
+            return help().dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+        };
+        document.addEventListener("click", (event) => event.preventDefault(), { once: true });
+        followed();
+        expect(dialog().open).toBe(true);
+
+        // Where it is already, only the dialog is in the way
+        await load_page({ url: FIGURE });
+        expect(followed()).toBe(false);
+        expect([dialog().open, document.activeElement]).toEqual([false, by_id("token_help")]);
+    });
+
     it("saves a repository for later visits, and says what it holds", async () => {
         await load_page({ url: FIGURE, source: null });
         await save(" https://github.com/dandi/records/ ");

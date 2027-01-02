@@ -55,8 +55,16 @@ Each run is counted once, in its latest recorded state.
 ### Signing in
 
 **Sign in** takes a personal access token, which the page sends to GitHub alone.
-So far, it is only used to ask whose it is, which needs no scope.
-It is meant for what the page is to do on behalf of its user.
+So far, it is only used to ask whose it is, which needs no permission.
+It is meant for what the page is to do on behalf of its user, first of all to change what their data repository scans.
+
+The **con/figure** tab says how to make one that can do that and nothing else, and links to where GitHub has most of it filled in:
+
+- a fine-grained token that expires after 90 days;
+- for the data repository only, which has to be chosen by hand;
+- with **Contents: Read and write**, since the configuration is a file in it.
+
+If an organization owns the repository, its owners may have to approve the token before it works there.
 
 The token is kept for the tab it was entered in, also if that is closed and reopened, or for the whole browser if **Stay signed in** is checked.
 Signing out forgets it in every tab.

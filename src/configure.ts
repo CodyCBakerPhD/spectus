@@ -3,7 +3,15 @@
 import { on_session_change, signed_in_user } from "./auth.js";
 import type { RunLoader } from "./data.js";
 import { format_count, format_relative } from "./format.js";
-import { describe_failure, new_source_url, not_a_source, parse_source, save_source, saved_source } from "./source.js";
+import {
+    describe_failure,
+    new_source_url,
+    new_token_url,
+    not_a_source,
+    parse_source,
+    save_source,
+    saved_source,
+} from "./source.js";
 
 const by_id = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -61,12 +69,19 @@ export function init_configure({ linked, open_source, on_save }: ConfigureOption
         linked = "";
         input.value = repository;
         on_save(repository);
-        render_offers();
+        render();
         if (repository) void check(repository);
         else {
             generation += 1;
             status.textContent = "No data repository is set.";
         }
+    }
+
+    /** Says which repository a token is to be for. */
+    function render_token_help(): void {
+        const repository = saved || usual();
+        by_id<HTMLAnchorElement>("new_token_link").href = new_token_url(repository);
+        by_id("token_repository").textContent = repository ?? "your data repository";
     }
 
     /** Offers what the address names, if that is another, and what is usual for whoever is signed in. */
@@ -96,8 +111,12 @@ export function init_configure({ linked, open_source, on_save }: ConfigureOption
         event.preventDefault();
         save(input.value);
     });
-    on_session_change(render_offers);
+    const render = () => {
+        render_offers();
+        render_token_help();
+    };
+    on_session_change(render);
     input.value = saved;
-    render_offers();
+    render();
     if (saved) void check(saved);
 }
