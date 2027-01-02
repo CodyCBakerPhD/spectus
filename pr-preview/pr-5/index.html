@@ -31,8 +31,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@300;400;600&display=swap" rel="stylesheet">
     <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
 
-  <script type="module" crossorigin src="./assets/index-C9r9nVG7.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-LzN0fx-O.css">
+  <script type="module" crossorigin src="./assets/index-mMECYRi_.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-CaVMD62D.css">
 </head>
 <body>
     <header class="site-header">
@@ -253,11 +253,13 @@ averaged over those hours, days, or weeks.">i</span>
             <h2 id="source_title">Data repository</h2>
             <div class="settings-field">
                 <label for="source">Repository</label>
-                <input type="text" id="source" spellcheck="false" autocomplete="off" aria-describedby="source_help" />
+                <div class="settings-suggesting">
+                    <input type="text" id="source" spellcheck="false" autocomplete="off" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="source_suggestions" aria-describedby="source_help" />
+                    <ul id="source_suggestions" class="suggestions" role="listbox" aria-label="Data repositories" hidden></ul>
+                </div>
                 <p id="source_help" class="settings-help">The GitHub repository that holds your records, or its owner. <a id="new_source_link" target="_blank" rel="noopener">Create one</a></p>
                 <p id="source_status" class="settings-status" role="status"></p>
                 <p id="source_notice" class="settings-status"></p>
-                <div id="source_offers" class="settings-offers"></div>
             </div>
         </section>
         <section class="settings-card" aria-labelledby="token_title">
@@ -270,7 +272,6 @@ averaged over those hours, days, or weeks.">i</span>
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="reveal-strike" d="M4 20 20 4"/></svg>
                     </button>
                 </div>
-                <p id="token_help" class="settings-help">Kept in this browser, and sent to GitHub alone.</p>
                 <p id="token_status" class="settings-status" role="status"></p>
             </div>
             <h3>How to create one</h3>
@@ -280,6 +281,7 @@ averaged over those hours, days, or weeks.">i</span>
                 <li>Under <strong>Permissions</strong>, check that there is <strong>Contents: Read and write</strong>, and nothing else but the <strong>Metadata: Read-only</strong> that GitHub adds.</li>
                 <li>Generate the token, and paste it above.</li>
             </ol>
+            <p id="token_help" class="settings-note">Your token is saved only in this browser, and is never sent anywhere but to GitHub.</p>
         </section>
         <section class="settings-card" aria-labelledby="hosts_title">
             <h2 id="hosts_title">Other hosts</h2>
