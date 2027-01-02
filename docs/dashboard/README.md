@@ -40,7 +40,7 @@ The browser keeps each as it is entered, and forgets it once the field is emptie
 
 - **Data repository** is where the records come from, as described [below](#data).
 - **GitHub** takes a personal access token, which the page sends to GitHub alone.
-  So far, it is only used to ask whose it is, which needs no permission.
+  So far, it is only used to show whose it is, which needs no permission.
   It is meant for what the page is to do on behalf of its user, first of all to change what their data repository scans.
 - **Other hosts** lists those that are yet to be supported, such as GitLab, each with a link to ask for it in an issue of [con/spectus](https://github.com/con/spectus/issues).
   One that is to be supported gets a card like that of GitHub.

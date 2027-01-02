@@ -186,7 +186,7 @@ describe("the con/figure tab", () => {
         expect(query('.site-tab[data-tab="actions"]').getAttribute("href")).toBe("?source=dandi%2Frecords&tab=actions");
         serve(USER, answer(200, OCTOCAT));
         await enter_token("ghp_good");
-        expect(token_status()).toBe("Belongs to octocat. This browser does not keep it.");
+        expect(token_status()).toBe("Username: octocat, but this browser does not keep the token.");
     });
 
     it("lists the hosts that are yet to be supported, each with where to ask for it", async () => {
@@ -221,7 +221,7 @@ describe("the token for GitHub", () => {
         enter("token", "  ghp_good\n");
         expect([saved_token(), token_status()]).toEqual(["ghp_good", "Checking…"]);
         await pause();
-        expect(token_status()).toBe("Belongs to octocat");
+        expect(token_status()).toBe("Username: octocat");
         const [, options] = fetch_mock.mock.calls[0] as unknown as [string, { headers: Record<string, string> }];
         expect(options.headers.Authorization).toBe("Bearer ghp_good");
         expect([input().value, input().placeholder]).toEqual(["", "octocat/conspectus-data"]);
@@ -237,9 +237,12 @@ describe("the token for GitHub", () => {
 
     it("is there on later visits, and is forgotten once the field is emptied", async () => {
         await load_page({ url: FIGURE, kept: { [TOKEN_KEY]: "ghp_good" } });
-        expect([token().value, token_status()]).toEqual(["ghp_good", "Belongs to octocat"]);
+        expect([token().value, token_status()]).toEqual(["ghp_good", "Username: octocat"]);
+        const looks_good = () => by_id("token_status").classList.contains("is-good");
+        expect(looks_good()).toBe(true);
         await enter_token("");
         expect([saved_token(), token_status(), offered()]).toEqual([null, "", []]);
+        expect(looks_good()).toBe(false);
     });
 
     it("is used nowhere but on con/figure so far", async () => {
@@ -315,6 +318,6 @@ describe("the token for GitHub", () => {
         localStorage.setItem(TOKEN_KEY, "ghp_good");
         storage_event(null);
         await pause();
-        expect(token_status()).toBe("Belongs to octocat");
+        expect(token_status()).toBe("Username: octocat");
     });
 });

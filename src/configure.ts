@@ -140,9 +140,10 @@ function init_token(on_owner: (owner: string | null) => void): void {
     const reveal = by_id<HTMLButtonElement>("token_reveal_btn");
     let attempt = new AbortController();
 
-    function say(text: string, is_problem = false): void {
+    function say(text: string, kind?: "good" | "problem"): void {
         status.textContent = text;
-        status.classList.toggle("is-problem", is_problem);
+        status.classList.toggle("is-good", kind === "good");
+        status.classList.toggle("is-problem", kind === "problem");
     }
 
     /** Says whose token is in the field, once nothing was typed for some time. */
@@ -152,7 +153,7 @@ function init_token(on_owner: (owner: string | null) => void): void {
         const token = input.value.trim();
         on_owner(null);
         if (!is_token(token)) {
-            say(token && "This is not a token.", true);
+            say(token && "This is not a token.", "problem");
             return;
         }
         say("Checking…");
@@ -162,10 +163,11 @@ function init_token(on_owner: (owner: string | null) => void): void {
             const owner = await token_owner(token, signal);
             if (signal.aborted) return;
             on_owner(owner);
-            say(`Belongs to ${owner}${saved_token() === token ? "" : ". This browser does not keep it."}`);
+            if (saved_token() === token) say(`Username: ${owner}`, "good");
+            else say(`Username: ${owner}, but this browser does not keep the token.`, "problem");
         } catch (error) {
             if (!(error instanceof TokenError)) throw error;
-            if (!signal.aborted) say(error.message, true);
+            if (!signal.aborted) say(error.message, "problem");
         }
     }
 

@@ -60,6 +60,14 @@ test.describe("Spectus Workflow Runs Page", () => {
                 await mockVersion(page);
                 await expectNoHorizontalOverflow(page);
                 await takeSnapshot(page, "con/figure", testInfo);
+                const cors = { "access-control-allow-origin": "*", "access-control-allow-headers": "*" };
+                await page.route("https://api.github.com/user", (route) =>
+                    route.fulfill({ headers: cors, json: { login: "octocat" } })
+                );
+                await page.locator("#token").fill("made_up");
+                await expect(page.locator("#token_status")).toHaveText("Username: octocat");
+                await expectNoHorizontalOverflow(page);
+                await takeSnapshot(page, "con/figure with a token", testInfo);
             });
         }
     }

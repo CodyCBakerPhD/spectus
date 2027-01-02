@@ -20,6 +20,7 @@
     --color-button: #79c7d4;
     --color-button-text: #10182b;
     --color-problem: #ff8a8a;
+    --color-good: #6fcf8e;
     /* ─────────────────────────────────────────────────────────────────────── */
     --font-main: 'Source Sans 3', -apple-system, sans-serif;
     --radius: 6px;
@@ -43,6 +44,7 @@
     --color-button: #2b6f7b;
     --color-button-text: #ffffff;
     --color-problem: #c62f2f;
+    --color-good: #1f7a3d;
 }
 
 *, *::before, *::after {
@@ -394,6 +396,21 @@ body {
 
 .settings-status.is-problem {
     color: var(--color-problem);
+}
+
+.settings-status.is-good {
+    font-weight: 600;
+    color: var(--color-good);
+}
+
+/* To look at only: the text says it all */
+.settings-status.is-good::before {
+    content: "✓ " / "";
+}
+
+.settings-note {
+    margin: 0;
+    font-size: 0.95rem;
 }
 
 .settings-status:empty,
