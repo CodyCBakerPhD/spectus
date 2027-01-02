@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-  <meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; script-src &#39;self&#39; &#39;sha256-QnHTEECbWtV4OLGczAteEA5SE5LYjYzvfsp4N/OijP8=&#39;; style-src &#39;self&#39; &#39;unsafe-inline&#39; https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src &#39;self&#39; data: blob: https://avatars.githubusercontent.com; connect-src https://raw.githubusercontent.com https://api.github.com; base-uri &#39;none&#39;; form-action &#39;none&#39;">
+  <meta http-equiv="Content-Security-Policy" content="default-src &#39;none&#39;; script-src &#39;self&#39; &#39;sha256-QnHTEECbWtV4OLGczAteEA5SE5LYjYzvfsp4N/OijP8=&#39;; style-src &#39;self&#39; &#39;unsafe-inline&#39; https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src &#39;self&#39; data: blob:; connect-src https://raw.githubusercontent.com https://api.github.com; base-uri &#39;none&#39;; form-action &#39;none&#39;">
 
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
@@ -31,8 +31,8 @@
     <link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@300;400;600&display=swap" rel="stylesheet">
     <link rel="preconnect" href="https://raw.githubusercontent.com" crossorigin>
 
-  <script type="module" crossorigin src="./assets/index-BuUU65D8.js"></script>
-  <link rel="stylesheet" crossorigin href="./assets/index-3hTja3mr.css">
+  <script type="module" crossorigin src="./assets/index-C9r9nVG7.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index-LzN0fx-O.css">
 </head>
 <body>
     <header class="site-header">
@@ -53,7 +53,6 @@
             <a href="?tab=figure" class="site-tab" data-tab="figure"><span class="owner-prefix">con/</span>figure</a>
         </nav>
         <div class="site-header-spacer"></div>
-        <button id="account_btn" class="account-btn" type="button" aria-haspopup="dialog">Sign in</button>
         <button id="theme_toggle_btn" class="theme-toggle-btn" aria-label="Switch to light mode" title="Switch to light mode"></button>
         <a id="data_link" hidden class="site-github-link site-data-link" target="_blank" rel="noopener" aria-label="Source data on GitHub" title="Source data on GitHub">
             <svg viewBox="0 0 20 20" aria-hidden="true">
@@ -248,53 +247,46 @@ averaged over those hours, days, or weeks.">i</span>
     </div>
     </div>
     <div class="page-content" data-tab="figure" hidden>
-    <form id="source_form" class="ControllerContainer">
-        <div class="SubControllerContainer">
-            <label for="source">Data repository:</label>
-            <span class="info-icon" data-tooltip="The GitHub repository that holds your records, or its owner" tabindex="0" role="img" aria-label="Data repository: The GitHub repository that holds your records, or its owner">i</span>
-            <input type="text" id="source" spellcheck="false" autocomplete="off" />
-        </div>
-        <button type="submit" class="action-btn">Save</button>
-        <span id="source_offers" class="source-offers"></span>
-        <div class="separator"></div>
-        <a id="new_source_link" class="action-btn action-btn-quiet" target="_blank" rel="noopener" title="Opens GitHub, with everything filled in">Create one</a>
-    </form>
-    <p id="source_status" class="data-status" role="status"></p>
-    <p id="source_notice" class="data-status"></p>
-    <section id="token_help" class="token-help" aria-labelledby="token_help_title" tabindex="-1">
-        <h2 id="token_help_title">Token for signing in</h2>
-        <ol>
-            <li><a id="new_token_link" target="_blank" rel="noopener">Create a token</a> at GitHub, where its name, owner, expiration, and permission are filled in.</li>
-            <li>Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong>, and then only <strong id="token_repository"></strong>.</li>
-            <li>Under <strong>Permissions</strong>, check that there is <strong>Contents: Read and write</strong>, and nothing else but the <strong>Metadata: Read-only</strong> that GitHub adds.</li>
-            <li>Generate the token, copy it, and <button type="button" id="token_sign_in_btn" class="link-btn">sign in</button> with it.</li>
-        </ol>
-    </section>
+    <div class="settings-page">
+        <h1>Settings</h1>
+        <section class="settings-card" aria-labelledby="source_title">
+            <h2 id="source_title">Data repository</h2>
+            <div class="settings-field">
+                <label for="source">Repository</label>
+                <input type="text" id="source" spellcheck="false" autocomplete="off" aria-describedby="source_help" />
+                <p id="source_help" class="settings-help">The GitHub repository that holds your records, or its owner. <a id="new_source_link" target="_blank" rel="noopener">Create one</a></p>
+                <p id="source_status" class="settings-status" role="status"></p>
+                <p id="source_notice" class="settings-status"></p>
+                <div id="source_offers" class="settings-offers"></div>
+            </div>
+        </section>
+        <section class="settings-card" aria-labelledby="token_title">
+            <h2 id="token_title">GitHub</h2>
+            <div class="settings-field">
+                <label for="token">Access token</label>
+                <div class="settings-secret">
+                    <input type="password" id="token" spellcheck="false" autocomplete="off" aria-describedby="token_help" />
+                    <button type="button" id="token_reveal_btn" class="reveal-btn" aria-label="Show token" title="Show token">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="3"/><path class="reveal-strike" d="M4 20 20 4"/></svg>
+                    </button>
+                </div>
+                <p id="token_help" class="settings-help">Kept in this browser, and sent to GitHub alone.</p>
+                <p id="token_status" class="settings-status" role="status"></p>
+            </div>
+            <h3>How to create one</h3>
+            <ol>
+                <li><a id="new_token_link" target="_blank" rel="noopener">Create a token</a> at GitHub, where its name, owner, expiration, and permission are filled in.</li>
+                <li>Under <strong>Repository access</strong>, choose <strong>Only select repositories</strong>, and then only <strong id="token_repository"></strong>.</li>
+                <li>Under <strong>Permissions</strong>, check that there is <strong>Contents: Read and write</strong>, and nothing else but the <strong>Metadata: Read-only</strong> that GitHub adds.</li>
+                <li>Generate the token, and paste it above.</li>
+            </ol>
+        </section>
+        <section class="settings-card" aria-labelledby="hosts_title">
+            <h2 id="hosts_title">Other hosts</h2>
+            <ul id="other_hosts" class="settings-hosts"></ul>
+        </section>
     </div>
-    <dialog id="account_dialog" class="account-dialog" aria-labelledby="account_title">
-        <button type="button" id="account_close_btn" class="account-close-btn" aria-label="Close" title="Close">×</button>
-        <h2 id="account_title">Sign in to GitHub</h2>
-        <form id="sign_in_form">
-            <div class="SubControllerContainer">
-                <label for="token">Token:</label>
-                <span class="info-icon info-icon-wide" data-tooltip="A personal access token, which is sent to GitHub alone" tabindex="0" role="img" aria-label="Token: A personal access token, which is sent to GitHub alone">i</span>
-                <input type="password" id="token" spellcheck="false" autocomplete="off" required autofocus />
-            </div>
-            <a id="token_help_link" data-on-tab="figure" href="?tab=figure#token_help">How to create one</a>
-            <div class="SubControllerContainer">
-                <input type="checkbox" id="stay_signed_in" />
-                <label for="stay_signed_in">Stay signed in</label>
-                <span class="info-icon" data-tooltip="Otherwise only this tab is, also when it is reopened" tabindex="0" role="img" aria-label="Stay signed in: Otherwise only this tab is, also when it is reopened">i</span>
-            </div>
-            <p id="sign_in_problem" class="account-problem" role="alert"></p>
-            <button type="submit" id="sign_in_btn" class="action-btn">Sign in</button>
-        </form>
-        <div id="signed_in" hidden>
-            <a id="account_link" target="_blank" rel="noopener"></a>
-            <p id="session_note" class="account-note" role="status"></p>
-            <button type="button" id="sign_out_btn" class="action-btn">Sign out</button>
-        </div>
-    </dialog>
+    </div>
     <footer class="site-footer">
         <span class="site-version" id="site_version"></span>
         <a href="https://centerforopenneuroscience.org" class="con-brand" target="_blank" rel="noopener" aria-label="Center for Open Neuroscience">
